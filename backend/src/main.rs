@@ -17,6 +17,7 @@ mod db;
 mod dc;
 mod diff;
 mod error;
+mod healthcheck;
 mod models;
 mod routes;
 mod telegram;
@@ -42,6 +43,12 @@ use crate::error::ApiError;
 
 #[tokio::main]
 async fn main() {
+    // `portal healthcheck`: the container's probe. First, before the config is
+    // read and the database is touched — see `healthcheck.rs`.
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        std::process::exit(healthcheck::run());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

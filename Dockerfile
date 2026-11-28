@@ -9,9 +9,9 @@
 #     -v portal-uploads:/app/uploads \
 #     portal
 #
-# Requires BuildKit (default in modern Docker) for the cache mounts below.
+# Requires BuildKit (default in modern Docker) for the npm cache mount below.
 #
-# Three stages, because the frontend and the backend need entirely different
+# Separate stages, because the frontend and the backend need entirely different
 # toolchains and neither belongs in the runtime image. The wasm toolchain the
 # Leptos version needed — cargo-leptos, wasm-bindgen-cli and a version-pinned
 # wasm-opt — is gone with it: the browser now gets plain JavaScript.
@@ -21,13 +21,19 @@
 # project uses sqlx's runtime-checked queries, not the compile-time `query!`
 # macros, so nothing touches a database while building.
 
-ARG RUST_VERSION=1.96
-ARG NODE_VERSION=22
+# Each base image is pinned by digest as well as by tag: a tag moves when its
+# maintainers rebuild it, so the same commit could otherwise build a different
+# image next week. The tag says what it is; the digest is what is used. To
+# update, bump both together (Renovate and Dependabot understand this form).
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+ARG RUST_IMAGE=rust:1.96-bookworm@sha256:a339861ae23e9abb272cea45dfafde21760d2ce6577a70f8a926153677902663
+ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG CARGO_CHEF_VERSION=0.1.78
 
 # ---------------------------------------------------------------------------
 # Stage 1: the frontend bundle
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS frontend
+FROM ${NODE_IMAGE} AS frontend
 
 WORKDIR /build/frontend
 
@@ -45,19 +51,31 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage 2: the server binary
 # ---------------------------------------------------------------------------
-FROM rust:${RUST_VERSION}-bookworm AS backend
-
+# cargo-chef splits the build in two so the dependencies get a layer of their
+# own: `prepare` reduces the workspace to a recipe (manifests and lock file
+# only), `cook` builds just the dependencies from it, and only then are the
+# sources copied in. A source edit leaves the recipe unchanged, so the cooked
+# layer is reused and only the workspace's own crates recompile — which with
+# `lto = true` and `codegen-units = 1` is the difference between a few minutes
+# and all of it. Unlike a `target/` cache mount, a layer survives in CI's GHA
+# cache, where cache mounts are thrown away with the runner.
+#
+# `--locked` everywhere: Cargo.lock is what CI tested, and without the flag
+# cargo would quietly re-resolve it if it disagreed with a manifest.
+FROM ${RUST_IMAGE} AS chef
+ARG CARGO_CHEF_VERSION
+RUN cargo install cargo-chef --locked --version ${CARGO_CHEF_VERSION}
 WORKDIR /build/backend
 
-# `target/` is a cache mount, so it does not bloat this layer — but that also
-# means it is gone in later stages. The binary is therefore copied to /out
-# inside the same RUN, while the mount is still there.
+FROM chef AS planner
 COPY backend/ ./
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/build/backend/target,sharing=locked \
-    cargo build --release \
-    && mkdir -p /out \
-    && cp target/release/portal /out/portal
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS backend
+COPY --from=planner /build/backend/recipe.json recipe.json
+RUN cargo chef cook --release --locked --recipe-path recipe.json
+COPY backend/ ./
+RUN cargo build --release --locked
 
 # ---------------------------------------------------------------------------
 # Stage 3: runtime
@@ -65,7 +83,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # bookworm-slim matches the builder's glibc. The binary needs no OpenSSL: sqlx
 # is built against rustls, so ca-certificates is the only TLS dependency (used
 # when DATABASE_URL points at a Postgres that requires TLS).
-FROM debian:bookworm-slim AS runtime
+FROM ${RUNTIME_IMAGE} AS runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -76,8 +94,8 @@ RUN useradd --system --uid 10001 --create-home --home-dir /app \
 
 WORKDIR /app
 
-COPY --from=backend  --chown=portal:portal /out/portal            /app/portal
-COPY --from=frontend --chown=portal:portal /build/frontend/dist   /app/static
+COPY --from=backend  --chown=portal:portal /build/backend/target/release/portal /app/portal
+COPY --from=frontend --chown=portal:portal /build/frontend/dist                 /app/static
 
 # Uploaded images must outlive the container — mount a volume over this path.
 RUN mkdir -p /app/uploads && chown portal:portal /app/uploads
@@ -106,5 +124,12 @@ ENV BIND_ADDR=0.0.0.0:3000 \
 #   PUBLIC_BASE_URL     (optional — clickable links in those notifications)
 
 EXPOSE 3000
+
+# The binary probes itself (`portal healthcheck`, see backend/src/healthcheck.rs):
+# GET /api/health on BIND_ADDR, no curl needed. The health route does not touch
+# the database, so this says the server is up, not that Postgres is. The start
+# period covers the migrations applied on startup.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["/app/portal", "healthcheck"]
 
 CMD ["/app/portal"]

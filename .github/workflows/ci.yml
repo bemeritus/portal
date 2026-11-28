@@ -142,14 +142,29 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # Build only — nothing is pushed. The GHA backend caches image *layers*
-      # between runs; the Dockerfile's RUN cache mounts are ephemeral on hosted
-      # runners, so the release compile reruns when backend sources change —
-      # acceptable for a merge gate, and it needs no registry or secrets.
-      - uses: docker/build-push-action@v6
+      # Build only — nothing is pushed, so no registry or secrets are needed.
+      # The GHA backend caches image *layers* between runs. RUN cache mounts
+      # are ephemeral on hosted runners, which is why the Rust stages use
+      # cargo-chef: the dependencies are a layer, so a source edit recompiles
+      # only the workspace's own crates. Each image has its own cache scope so
+      # the two do not evict each other.
+      - name: app image
+        uses: docker/build-push-action@v6
         with:
           context: .
           push: false
           tags: portal:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+
+      # Built too, so a change that breaks the worker's image (its Rust build,
+      # or the OpenFOAM base it is layered on) fails here and not on deploy.
+      - name: cfd-worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.cfd-worker
+          push: false
+          tags: portal-cfd-worker:ci
+          cache-from: type=gha,scope=cfd-worker
+          cache-to: type=gha,mode=max,scope=cfd-worker

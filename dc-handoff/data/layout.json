@@ -1,0 +1,69 @@
+{
+ "v": 2,
+ "items": [
+  {
+   "id": "r1",
+   "kind": "rack",
+   "name": "Стойка 1",
+   "cx": 83,
+   "cz": 277.5,
+   "w": 60,
+   "d": 100,
+   "h": 204,
+   "rot": 0,
+   "glass": true,
+   "color": null,
+   "devices": null,
+   "orig": true
+  },
+  {
+   "id": "r2",
+   "kind": "rack",
+   "name": "Стойка 2",
+   "cx": 189.5,
+   "cz": 278.5,
+   "w": 60,
+   "d": 100,
+   "h": 204,
+   "rot": 0,
+   "glass": false,
+   "color": null,
+   "devices": null,
+   "orig": true
+  },
+  {
+   "id": "r3",
+   "kind": "rack",
+   "name": "Стойка 3",
+   "cx": 293.5,
+   "cz": 274.5,
+   "w": 60,
+   "d": 100,
+   "h": 204,
+   "rot": 0,
+   "glass": true,
+   "color": null,
+   "devices": null,
+   "orig": true
+  },
+  {
+   "id": "r4",
+   "kind": "rack",
+   "name": "Стойка 4",
+   "cx": 373.5,
+   "cz": 274,
+   "w": 60,
+   "d": 100,
+   "h": 204,
+   "rot": 0,
+   "glass": false,
+   "color": null,
+   "devices": null,
+   "orig": true
+  }
+ ],
+ "shelf": null,
+ "measures": [],
+ "notes": [],
+ "bookmarks": []
+}

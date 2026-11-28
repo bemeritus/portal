@@ -403,12 +403,13 @@ umuman kerak emas, 3-qadamdagi versiya pinlari esa tasvir ichidagi build
 argumentlari, shuning uchun ular qo'lda o'rnatganingizdan ajralib keta olmaydi.
 
 ```sh
+export PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=…
 docker compose up --build -d
 docker compose logs -f app
 ```
 
-Sozlash butunlay standart qiymatli `PORTAL_*` o'zgaruvchilari orqali — kamida
-quyidagilarni bering:
+Sozlash butunlay `PORTAL_*` o'zgaruvchilari orqali. Ikkita paroldan tashqari
+hammasi standart qiymatli; ularsiz Compose ishga tushmaydi:
 
 ```sh
 PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=… docker compose up -d

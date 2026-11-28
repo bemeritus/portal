@@ -203,6 +203,7 @@ user with no grants sees an empty platform.
 ### With Docker
 
 ```sh
+export PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=…
 docker compose up --build          # app + PostgreSQL, http://127.0.0.1:3000
 docker compose logs -f app
 docker compose down                # stop; named volumes survive
@@ -211,7 +212,9 @@ docker compose down -v             # stop and DELETE the database and uploads
 
 The image builds both halves (Node stage → Rust stage → slim runtime) and ships
 one binary plus the static bundle. Configuration comes from `PORTAL_*`
-variables, all with defaults, so `docker compose up` works with no setup.
+variables. All have defaults except the two passwords, `PORTAL_DB_PASSWORD`
+and `PORTAL_ADMIN_PASSWORD`: without them Compose refuses to start rather than
+bring the stack up with a password everyone knows.
 
 ## Configuration
 

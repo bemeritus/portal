@@ -186,6 +186,7 @@ grantsiz yangi admin bo'lmagan foydalanuvchi bo'sh platformani ko'radi.
 ### Docker bilan
 
 ```sh
+export PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=…
 docker compose up --build          # ilova + PostgreSQL, http://127.0.0.1:3000
 docker compose logs -f app
 docker compose down                # to'xtatish; nomli volumelar saqlanadi
@@ -194,8 +195,9 @@ docker compose down -v             # to'xtatish va bazani hamda yuklamalarni O'C
 
 Tasvir ikkala yarimni ham quradi (Node bosqichi → Rust bosqichi → yengil
 runtime) va bitta ikkilik fayl hamda statik to'plamni beradi. Sozlash `PORTAL_*`
-o'zgaruvchilaridan keladi, barchasi standart qiymatli, shuning uchun
-`docker compose up` hech qanday tayyorgarliksiz ishlaydi.
+o'zgaruvchilaridan keladi. Ikkita paroldan tashqari hammasi standart qiymatli:
+`PORTAL_DB_PASSWORD` va `PORTAL_ADMIN_PASSWORD` berilmasa, Compose hammaga
+ma'lum parol bilan ishga tushish o'rniga umuman ishga tushmaydi.
 
 ## Konfiguratsiya
 

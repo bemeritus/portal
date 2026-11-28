@@ -395,11 +395,13 @@ version pins from step 3 are build args inside the image, so they cannot drift
 out of step with what you install by hand.
 
 ```sh
+export PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=…
 docker compose up --build -d
 docker compose logs -f app
 ```
 
-Configuration is entirely `PORTAL_*` variables with defaults — set at minimum:
+Configuration is entirely `PORTAL_*` variables. All have defaults except the
+two passwords, which Compose refuses to start without:
 
 ```sh
 PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=… docker compose up -d

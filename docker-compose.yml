@@ -5,9 +5,14 @@
 #   docker compose down             stop; named volumes survive
 #   docker compose down -v          stop and DELETE the database and uploads
 #
-# Configuration comes from the PORTAL_* variables below, all with defaults, so
-# `docker compose up` works with no setup. Override them in your shell or in a
-# dedicated file passed with `--env-file`.
+# Configuration comes from the PORTAL_* variables below. Two have no default
+# and must be set, or Compose refuses to start: PORTAL_DB_PASSWORD and
+# PORTAL_ADMIN_PASSWORD. A default password is one nobody remembers to change
+# on a server, so the stack does not come up with one. Everything else has a
+# default. Set them in your shell or in a dedicated file passed with
+# `--env-file`:
+#
+#   PORTAL_DB_PASSWORD=… PORTAL_ADMIN_PASSWORD=… docker compose up --build
 #
 # Note on the project's own .env: Compose reads a file named .env in this
 # directory for variable substitution. The dev .env here holds DATABASE_URL,
@@ -21,10 +26,11 @@ name: portal
 
 services:
   db:
-    image: postgres:15-alpine
+    # Pinned by digest, like the images the Dockerfiles build on.
+    image: postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
     environment:
       POSTGRES_USER: ${PORTAL_DB_USER:-portal}
-      POSTGRES_PASSWORD: ${PORTAL_DB_PASSWORD:-portal}
+      POSTGRES_PASSWORD: ${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD}
       POSTGRES_DB: ${PORTAL_DB_NAME:-portal}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -53,11 +59,10 @@ services:
     environment:
       # Host is the service name `db`, and the port is 5432 inside the network
       # regardless of what the local cluster uses.
-      DATABASE_URL: postgres://${PORTAL_DB_USER:-portal}:${PORTAL_DB_PASSWORD:-portal}@db:5432/${PORTAL_DB_NAME:-portal}
+      DATABASE_URL: postgres://${PORTAL_DB_USER:-portal}:${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD}@db:5432/${PORTAL_DB_NAME:-portal}
       # Seeds the first admin, and only while the `users` table is empty.
-      # Change it, or log in and reset the password immediately.
       ADMIN_USERNAME: ${PORTAL_ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:-change-me-now}
+      ADMIN_PASSWORD: ${PORTAL_ADMIN_PASSWORD:?set PORTAL_ADMIN_PASSWORD}
       RUST_LOG: ${PORTAL_RUST_LOG:-info}
       # Set this behind TLS so the session cookie is Secure (SR-2). Off by
       # default because compose is most often reached over plain HTTP on
@@ -83,8 +88,9 @@ services:
       # state the database does not hold.
       - uploads:/app/uploads
     restart: unless-stopped
-    # No healthcheck: the runtime image has no curl or wget, and adding one
-    # only to probe the port is not worth the extra layer.
+    # The healthcheck comes from the image (`portal healthcheck`, HEALTHCHECK
+    # in the Dockerfile): `docker compose ps` shows it, and the cfd-worker
+    # waits for it below.
 
   # The airflow model's solver (SPEC §14.2, docs/DEPLOY.md "Airflow worker"):
   # the pinned OpenFOAM image plus portal-cfd-worker, which claims runs from
@@ -99,12 +105,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      # The app applies the migrations the worker's tables come from; the
-      # worker retries until they exist.
+      # The app applies the migrations the worker's tables come from, before
+      # it starts listening — so once it is healthy, they exist. The worker
+      # still retries until they do, for when it is started on its own.
       app:
-        condition: service_started
+        condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${PORTAL_DB_USER:-portal}:${PORTAL_DB_PASSWORD:-portal}@db:5432/${PORTAL_DB_NAME:-portal}
+      DATABASE_URL: postgres://${PORTAL_DB_USER:-portal}:${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD}@db:5432/${PORTAL_DB_NAME:-portal}
       CFD_TIMEOUT_MIN: ${PORTAL_CFD_TIMEOUT_MIN:-120}
       CFD_MAX_ITERATIONS: ${PORTAL_CFD_MAX_ITERATIONS:-4000}
       CFD_WORKER_NAME: cfd-worker
@@ -114,6 +121,11 @@ services:
     cpus: ${PORTAL_CFD_CPUS:-4}
     # MPI's shared-memory transport; the default 64 MB is too small.
     shm_size: 1gb
+    # An init (tini) as PID 1. The worker kills its tools' process groups
+    # itself, but a process whose parent exits is re-parented to PID 1, and the
+    # worker does not wait on children it never spawned; tini reaps them, so
+    # zombies do not pile up over weeks of runs.
+    init: true
     volumes:
       # Case directories while a run is in progress (a few hundred MB),
       # deleted after post-processing.
