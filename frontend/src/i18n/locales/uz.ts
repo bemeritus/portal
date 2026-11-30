@@ -94,6 +94,8 @@ export const uz = {
       subtitle: "Hisoblar administrator tomonidan yaratiladi.",
       username: "Foydalanuvchi nomi",
       password: "Parol",
+      showPassword: "Parolni ko'rsatish",
+      hidePassword: "Parolni yashirish",
       logIn: "Kirish",
       signingIn: "Kirilmoqda…",
     },

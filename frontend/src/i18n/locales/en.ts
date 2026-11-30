@@ -93,6 +93,8 @@ export const en = {
       subtitle: "Accounts are created by an administrator.",
       username: "Username",
       password: "Password",
+      showPassword: "Show password",
+      hidePassword: "Hide password",
       logIn: "Log in",
       signingIn: "Signing in…",
     },

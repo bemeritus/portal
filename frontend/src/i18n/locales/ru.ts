@@ -93,6 +93,8 @@ export const ru = {
       subtitle: "Учётные записи создаёт администратор.",
       username: "Имя пользователя",
       password: "Пароль",
+      showPassword: "Показать пароль",
+      hidePassword: "Скрыть пароль",
       logIn: "Войти",
       signingIn: "Вход…",
     },
