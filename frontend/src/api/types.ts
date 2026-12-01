@@ -103,6 +103,24 @@ export interface DocumentDraft {
   blocks: QaBlockInput[];
 }
 
+/** Editable preview produced from a DOCX; saving remains a separate action. */
+export type DocxWarning =
+  | "tables_plain"
+  | "title_from_filename"
+  | "single_block"
+  | "preamble_block"
+  | "image_unresolved"
+  | "image_unsafe"
+  | "image_missing"
+  | "image_unsupported";
+
+export interface DocxPreview {
+  title: string;
+  blocks: QaBlockInput[];
+  warnings: DocxWarning[];
+  images_imported: number;
+}
+
 /**
  * What a revision changed, as counts and field names. The server deliberately
  * sends no wording: this page says it in the reader's language.

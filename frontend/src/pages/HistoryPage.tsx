@@ -14,7 +14,7 @@
 
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, History } from "lucide-react";
+import { ArrowLeft, History, UserRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -232,7 +232,8 @@ export function HistoryPage() {
                       {rev.is_current && <Badge variant="outline">{t("history.current")}</Badge>}
                     </div>
                     <div className="mt-1 text-sm text-muted-foreground">
-                      {rev.edited_by ?? t("history.unknownUser")} · {formatUtc(rev.edited_at)}
+                      {t("history.changedBy")}: {rev.edited_by ?? t("history.unknownUser")} ·{" "}
+                      {formatUtc(rev.edited_at)}
                     </div>
                     {summary.length > 0 && (
                       <div className="mt-1 text-sm text-muted-foreground">
@@ -286,6 +287,20 @@ export function HistoryPage() {
                       onConfirm={() => restore.mutate(current.revision)}
                     />
                   )}
+                </div>
+
+                <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-card px-3 py-2 text-sm">
+                  <UserRound className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <span className="text-muted-foreground">{t("history.changedBy")}:</span>
+                  <span className="font-medium">
+                    {current.edited_by ?? t("history.unknownUser")}
+                  </span>
+                  <span className="text-muted-foreground" aria-hidden="true">
+                    ·
+                  </span>
+                  <time className="text-muted-foreground" dateTime={current.edited_at}>
+                    {formatUtc(current.edited_at)}
+                  </time>
                 </div>
 
                 {view === "diff" ? (

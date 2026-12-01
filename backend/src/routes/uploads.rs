@@ -11,6 +11,7 @@ use crate::audit::{Audit, audit_now};
 use crate::auth::CurrentUser;
 use crate::db::AppState;
 use crate::error::{ApiError, ApiResult, internal};
+use crate::models::User;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/", post(upload))
@@ -25,10 +26,10 @@ pub fn media_routes() -> Router<AppState> {
 #[derive(Serialize)]
 pub struct UploadResponse {
     /// Where the image can be fetched from, e.g. `/uploads/<uuid>.png`.
-    url: String,
+    pub(crate) url: String,
     /// The snippet to paste into an answer, so the editor does not have to
     /// know how to spell Markdown image syntax.
-    markdown: String,
+    pub(crate) markdown: String,
 }
 
 /// Map an allowed image MIME type to a file extension (SR-5 whitelist).
@@ -42,6 +43,22 @@ fn image_extension(content_type: &str) -> Option<&'static str> {
         "image/gif" => Some("gif"),
         "image/webp" => Some("webp"),
         _ => None,
+    }
+}
+
+/// MIME type from the bytes, not from a multipart header or a DOCX filename.
+/// The same whitelist protects manual uploads and images extracted from Word.
+pub(crate) fn detected_image_content_type(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if data.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
     }
 }
 
@@ -74,7 +91,7 @@ async fn upload(
 
         let original = field.file_name().unwrap_or("upload").to_string();
         let content_type = field.content_type().unwrap_or_default().to_string();
-        let Some(ext) = image_extension(&content_type) else {
+        if image_extension(&content_type).is_none() {
             return Err(ApiError::BadRequest(
                 "Only PNG, JPEG, GIF or WebP images are allowed".into(),
             ));
@@ -96,51 +113,78 @@ async fn upload(
                 "File exceeds the size limit".into(),
             ));
         }
-
-        let filename = format!("{}.{}", uuid::Uuid::new_v4(), ext);
-        let path = std::path::Path::new(&state.config.uploads_dir).join(&filename);
-        tokio::fs::write(&path, &data)
+        let Some(detected) = detected_image_content_type(&data) else {
+            return Err(ApiError::BadRequest(
+                "Only PNG, JPEG, GIF or WebP images are allowed".into(),
+            ));
+        };
+        return store_image(&state, &user, &original, detected, &data)
             .await
-            .map_err(|e| internal(&format!("writing the upload to {}", path.display()), e))?;
-
-        let url = format!("/uploads/{filename}");
-
-        // The file is already written and usable, so a failed row does not fail
-        // the request — but it leaves an untracked file on disk and has to be
-        // visible somewhere.
-        if let Err(e) = sqlx::query(
-            "INSERT INTO uploads (file_path, original_name, uploaded_by) VALUES ($1, $2, $3)",
-        )
-        .bind(&url)
-        .bind(&original)
-        .bind(user.id)
-        .execute(&state.pool)
-        .await
-        {
-            tracing::error!("stored {url} but could not record the upload row: {e}");
-        }
-
-        audit_now(
-            &state.pool,
-            Some(user.id),
-            &user.username,
-            Audit {
-                action: "upload.create",
-                target_type: "upload",
-                target_id: None,
-                target_name: &original,
-                details: Some(format!("{url}; {} bytes", data.len())),
-            },
-        )
-        .await;
-
-        let markdown = format!("![{original}]({url})");
-        return Ok(Json(UploadResponse { url, markdown }));
+            .map(Json);
     }
 
     Err(ApiError::BadRequest(
         "No 'file' field in the request".into(),
     ))
+}
+
+/// Persist one already-validated image in the shared upload store.
+pub(crate) async fn store_image(
+    state: &AppState,
+    user: &User,
+    original: &str,
+    content_type: &str,
+    data: &[u8],
+) -> ApiResult<UploadResponse> {
+    let Some(ext) = image_extension(content_type) else {
+        return Err(ApiError::BadRequest(
+            "Only PNG, JPEG, GIF or WebP images are allowed".into(),
+        ));
+    };
+    if detected_image_content_type(data) != Some(content_type) {
+        return Err(ApiError::BadRequest(
+            "Only PNG, JPEG, GIF or WebP images are allowed".into(),
+        ));
+    }
+
+    let filename = format!("{}.{}", uuid::Uuid::new_v4(), ext);
+    let path = std::path::Path::new(&state.config.uploads_dir).join(&filename);
+    tokio::fs::write(&path, data)
+        .await
+        .map_err(|e| internal(&format!("writing the upload to {}", path.display()), e))?;
+    let url = format!("/uploads/{filename}");
+
+    if let Err(e) = sqlx::query(
+        "INSERT INTO uploads (file_path, original_name, uploaded_by) VALUES ($1, $2, $3)",
+    )
+    .bind(&url)
+    .bind(original)
+    .bind(user.id)
+    .execute(&state.pool)
+    .await
+    {
+        tracing::error!("stored {url} but could not record the upload row: {e}");
+    }
+
+    audit_now(
+        &state.pool,
+        Some(user.id),
+        &user.username,
+        Audit {
+            action: "upload.create",
+            target_type: "upload",
+            target_id: None,
+            target_name: original,
+            details: Some(format!("{url}; {} bytes", data.len())),
+        },
+    )
+    .await;
+
+    let alt = original.replace(']', "\\]");
+    Ok(UploadResponse {
+        markdown: format!("![{alt}]({url})"),
+        url,
+    })
 }
 
 #[derive(Serialize)]
@@ -314,5 +358,31 @@ async fn discard(file: tokio::fs::File, path: &std::path::Path) {
             "could not remove the abandoned upload {}: {e}",
             path.display()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detected_image_content_type;
+
+    #[test]
+    fn image_type_comes_from_magic_bytes() {
+        assert_eq!(
+            detected_image_content_type(b"\x89PNG\r\n\x1a\nrest"),
+            Some("image/png")
+        );
+        assert_eq!(
+            detected_image_content_type(b"\xff\xd8\xff\xe0rest"),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            detected_image_content_type(b"GIF89arest"),
+            Some("image/gif")
+        );
+        assert_eq!(
+            detected_image_content_type(b"RIFF\x04\0\0\0WEBPrest"),
+            Some("image/webp")
+        );
+        assert_eq!(detected_image_content_type(b"not really an image"), None);
     }
 }

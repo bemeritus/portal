@@ -22,7 +22,7 @@ use crate::models::{
     DocumentDraft, DocumentSummary, DocumentWithBlocks, FieldChange, QaBlockInput, QaBlockView,
     RevisionBlock, RevisionChanges, RevisionDetail, RevisionSummary, normalize_status,
 };
-use crate::telegram::DocEvent;
+use crate::telegram::{DocEvent, DocNotification};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -450,7 +450,16 @@ async fn create(
     // After the commit, never before: subscribers must not hear about a save
     // that then rolled back. Fire-and-forget — a down Telegram cannot fail this.
     if let Some(tg) = &state.telegram {
-        tg.notify_document(DocEvent::Created, doc_id, &title, &status, &user.username);
+        tg.notify_document(DocNotification {
+            event: DocEvent::Created,
+            doc_id,
+            title: &title,
+            status: &status,
+            category: &category_name,
+            actor: &user.username,
+            block_count: blocks.len(),
+            changes: &[],
+        });
     }
 
     Ok((StatusCode::CREATED, Json(CreatedDocument { id: doc_id })))
@@ -538,6 +547,10 @@ async fn update(
             && prev.category_id == Some(body.category_id)
             && prev.blocks() == snapshot
     });
+    let old_block_count = previous.as_ref().map_or(0, |prev| prev.blocks().len());
+    let blocks_changed = previous
+        .as_ref()
+        .is_none_or(|prev| prev.blocks() != snapshot);
     if !unchanged {
         write_revision(
             &mut tx,
@@ -554,12 +567,24 @@ async fn update(
     }
 
     let mut changes = Vec::new();
+    let mut notification_changes = Vec::new();
     if old_title != title {
         changes.push(format!("title: \"{old_title}\" → \"{title}\""));
+        notification_changes.push(format!("Sarlavha: “{old_title}” → “{title}”"));
     }
     if old_status != status {
         changes.push(format!("status: {old_status} → {status}"));
+        notification_changes.push(format!(
+            "Holat: {} → {}",
+            telegram_status(&old_status),
+            telegram_status(&status)
+        ));
     }
+    let category_name: String = sqlx::query_scalar("SELECT name FROM categories WHERE id = $1")
+        .bind(body.category_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| internal("naming the document's category", e))?;
     if body.category_id != current_category {
         // Two names for one line, fetched together rather than one query each.
         let names: Vec<(Uuid, String)> =
@@ -575,15 +600,19 @@ async fn update(
                 .map(|(_, n)| n.clone())
                 .unwrap_or_else(|| "(deleted category)".to_string())
         };
-        changes.push(format!(
-            "moved: {} → {}",
-            name_of(current_category),
-            name_of(body.category_id)
-        ));
+        let old_category_name = name_of(current_category);
+        changes.push(format!("moved: {old_category_name} → {category_name}"));
+        notification_changes.push(format!("Bo'lim: {old_category_name} → {category_name}"));
     }
     // Blocks are replaced wholesale on every save, so their count is the only
     // honest thing to say about them without diffing the text itself.
     changes.push(format!("{} Q&A block(s)", blocks.len()));
+    if blocks_changed {
+        notification_changes.push(format!(
+            "Q&A mazmuni yangilandi: {old_block_count} ta → {} ta blok",
+            blocks.len()
+        ));
+    }
 
     audit_tx(
         &mut tx,
@@ -605,8 +634,17 @@ async fn update(
         .map_err(|e| internal("committing an edited document", e))?;
 
     // Same rule as in `create`: only a committed edit is worth announcing.
-    if let Some(tg) = &state.telegram {
-        tg.notify_document(DocEvent::Updated, id, &title, &status, &user.username);
+    if !unchanged && let Some(tg) = &state.telegram {
+        tg.notify_document(DocNotification {
+            event: DocEvent::Updated,
+            doc_id: id,
+            title: &title,
+            status: &status,
+            category: &category_name,
+            actor: &user.username,
+            block_count: blocks.len(),
+            changes: &notification_changes,
+        });
     }
 
     Ok(StatusCode::NO_CONTENT)
@@ -1072,18 +1110,29 @@ async fn restore_revision(
     // A restore changes the published document, so it is announced like any
     // other edit — subscribers care about the content, not the mechanism.
     if let Some(tg) = &state.telegram {
-        tg.notify_document(
-            DocEvent::Updated,
-            id,
-            &target.title,
-            &target.status,
-            &user.username,
-        );
+        tg.notify_document(DocNotification {
+            event: DocEvent::Restored,
+            doc_id: id,
+            title: &target.title,
+            status: &target.status,
+            category: target.category_name.as_deref().unwrap_or("Noma'lum bo'lim"),
+            actor: &user.username,
+            block_count: blocks.len(),
+            changes: &[format!("{revision}-versiya qayta tiklandi")],
+        });
     }
 
     Ok(Json(RestoreResult {
         revision: new_revision,
     }))
+}
+
+fn telegram_status(status: &str) -> &'static str {
+    if status == "published" {
+        "nashr qilingan"
+    } else {
+        "qoralama"
+    }
 }
 
 /// Write the blocks of one document in array order, which is what FR-14's

@@ -64,6 +64,10 @@ In production there is one origin and one process — `STATIC_DIR` points Axum a
 - **Filtering** on the home page by **title** (ILIKE) and **category**, live.
 - **Image uploads** (PNG/JPEG/GIF/WebP, ≤5 MB), inserted straight into the
   answer you are editing.
+- **DOCX import preview**: Heading 1 becomes the document title, Heading 2
+  starts a Q&A block, text formatting is converted to Markdown, and embedded
+  PNG/JPEG/GIF/WebP images are copied into the protected uploads store. Nothing
+  becomes a document until the editor reviews and saves it.
 - **Document history**: every save is kept as a full revision. The history page
   (`/templates/docs/{id}/history`) lists them newest first with who changed
   what, shows a line-by-line diff of any revision against the one before it,
@@ -228,6 +232,7 @@ Read once at startup by `Config::from_env` (`backend/src/config.rs`); a local
 | `ADMIN_PASSWORD` | `admin` | Seed admin password |
 | `UPLOADS_DIR` | `uploads` | Where images are written; served at `/uploads/*` |
 | `MAX_UPLOAD_BYTES` | `5242880` | Per-file upload limit (SR-5) |
+| `MAX_DOCX_BYTES` | `104857600` | DOCX import limit (100 MB) |
 | `BIND_ADDR` | `127.0.0.1:3000` | Where the API listens |
 | `STATIC_DIR` | `static` | The built SPA to serve; unused in development |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated origins allowed to send credentialed requests. **Development only** — see above |
@@ -246,6 +251,7 @@ Everything is JSON, under `/api`, and every failure has the same shape:
 | `GET /api/documents?title=&category=` · `POST` · `GET /{id}` · `GET /{id}/draft` · `PUT /{id}` · `DELETE /{id}` | documents |
 | `GET /api/templates/documents/{id}/revisions` · `GET …/revisions/{n}` · `POST …/revisions/{n}/restore` | document history |
 | `POST /api/templates/documents/{id}/view` | counts one read; the `GET` above does not |
+| `POST /api/templates/import/docx` (multipart `file`) | DOCX → editable Q&A preview, including embedded images |
 | `GET /api/users` · `POST` · `PUT /{id}/permissions` · `PUT /{id}/active` · `PUT /{id}/password` | admin |
 | `GET /api/audit?target_type=&search=&limit=` | change history (admin) |
 | `POST /api/upload` (multipart `file`) | images |

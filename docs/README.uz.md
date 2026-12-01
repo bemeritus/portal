@@ -70,6 +70,10 @@ Ishlab chiqarishda bitta origin va bitta jarayon bor — `STATIC_DIR` Axum ni
   **filtrlash**.
 - **Rasm yuklash** (PNG/JPEG/GIF/WebP, ≤5 MB) — rasm siz tahrirlayotgan
   javobga to'g'ridan-to'g'ri qo'yiladi.
+- **DOCX import ko'rinishi**: Heading 1 hujjat sarlavhasi, Heading 2 savol-javob
+  bloki bo'ladi, matn Markdown'ga aylantiriladi, ichki PNG/JPEG/GIF/WebP
+  rasmlar himoyalangan upload omboriga ko'chiriladi. Editor natijani tekshirib
+  saqlamaguncha yangi hujjat yaratilmaydi.
 - **O'zgarishlar tarixi** (`/admin/logs`, faqat admin): foydalanuvchi, ruxsat,
   kategoriya, hujjat va yuklamalardagi har bir o'zgarish kim, qachon, qanday
   amal va nima o'zgargani bilan yoziladi — faqat qo'shiladi va yozuvlar o'zi
@@ -211,6 +215,7 @@ tomonidan o'qiladi; agar mavjud bo'lsa, avval mahalliy `.env` yuklanadi.
 | `ADMIN_PASSWORD` | `admin` | Urug' adminning paroli |
 | `UPLOADS_DIR` | `uploads` | Rasmlar yoziladigan joy; `/uploads/*` da beriladi |
 | `MAX_UPLOAD_BYTES` | `5242880` | Bitta fayl uchun yuklash chegarasi (SR-5) |
+| `MAX_DOCX_BYTES` | `104857600` | DOCX import chegarasi (100 MB) |
 | `BIND_ADDR` | `127.0.0.1:3000` | API qayerni tinglaydi |
 | `STATIC_DIR` | `static` | Beriladigan qurilgan SPA; ishlab chiqishda ishlatilmaydi |
 | `CORS_ORIGINS` | *(bo'sh)* | Vergul bilan ajratilgan originlar, ular cookie bilan so'rov yubora oladi. **Faqat ishlab chiqish uchun** — yuqoriga qarang |
@@ -243,6 +248,7 @@ Hammasi JSON, `/api` ostida, va har bir xatolik bir xil shaklda:
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | sessiyalar |
 | `GET /api/categories` · `GET /api/categories/writable` · `POST` · `PUT /{id}` · `DELETE /{id}` | kategoriyalar |
 | `GET /api/documents?title=&category=` · `POST` · `GET /{id}` · `GET /{id}/draft` · `PUT /{id}` · `DELETE /{id}` | hujjatlar |
+| `POST /api/templates/import/docx` (multipart `file`) | DOCX → rasmlar bilan tahrirlanadigan savol-javob ko'rinishi |
 | `GET /api/users` · `POST` · `PUT /{id}/permissions` · `PUT /{id}/active` · `PUT /{id}/password` | admin |
 | `GET /api/audit?target_type=&search=&limit=` | o'zgarishlar tarixi (admin) |
 | `POST /api/upload` (multipart `file`) | rasmlar |

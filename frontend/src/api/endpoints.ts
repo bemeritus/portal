@@ -16,6 +16,7 @@ import type {
   CreateUserBody,
   DocumentBody,
   DocumentDraft,
+  DocxPreview,
   DocumentSummary,
   DocumentWithBlocks,
   Lang,
@@ -114,6 +115,12 @@ export const documents = {
   unbookmark: (id: Uuid) => api.del<void>(`${TEMPLATES}/documents/${id}/bookmark`),
   /** Render markdown to the same sanitized HTML the doc view shows — live preview. */
   preview: (markdown: string) => api.post<{ html: string }>(`${TEMPLATES}/preview`, { markdown }),
+  /** Parse a Word file into editable fields and persist its embedded images. */
+  importDocx: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api.upload<DocxPreview>(`${TEMPLATES}/import/docx`, form);
+  },
 };
 
 export const bookmarks = {

@@ -137,6 +137,7 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=CHANGE_ME_ADMIN_PASSWORD
 UPLOADS_DIR=/opt/portal/uploads
 MAX_UPLOAD_BYTES=5242880
+MAX_DOCX_BYTES=104857600
 
 # --- Server ---
 BIND_ADDR=127.0.0.1:3000
@@ -219,8 +220,9 @@ server {
     listen 80;
     server_name kb.example.com;
 
-    # Allow 5 MB image uploads (a little headroom over MAX_UPLOAD_BYTES).
-    client_max_body_size 6M;
+    # DOCX imports can be up to 100 MB; the application still limits images
+    # to MAX_UPLOAD_BYTES.
+    client_max_body_size 101M;
 
     location / {
         proxy_pass http://127.0.0.1:3000;

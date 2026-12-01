@@ -19,6 +19,7 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, FixedOffset, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -31,6 +32,19 @@ use crate::config::Config;
 pub enum DocEvent {
     Created,
     Updated,
+    Restored,
+}
+
+/// Context shown to subscribers for one committed document change.
+pub struct DocNotification<'a> {
+    pub event: DocEvent,
+    pub doc_id: Uuid,
+    pub title: &'a str,
+    pub status: &'a str,
+    pub category: &'a str,
+    pub actor: &'a str,
+    pub block_count: usize,
+    pub changes: &'a [String],
 }
 
 #[derive(Clone)]
@@ -224,33 +238,20 @@ impl Telegram {
     /// Queue a broadcast about a document; returns immediately. Called after
     /// the document's transaction commits — never before, or subscribers would
     /// hear about saves that then rolled back.
-    pub fn notify_document(
-        &self,
-        event: DocEvent,
-        doc_id: Uuid,
-        title: &str,
-        status: &str,
-        actor: &str,
-    ) {
-        let (emoji, verb) = match event {
-            DocEvent::Created => ("🆕", "yangi hujjat yaratdi"),
-            DocEvent::Updated => ("✏️", "hujjatni tahrirladi"),
-        };
-        let title_html = match &self.inner.base_url {
-            Some(base) => format!(
-                "<a href=\"{base}/templates/docs/{doc_id}\">{}</a>",
-                escape_html(title)
-            ),
-            None => format!("<b>{}</b>", escape_html(title)),
-        };
-        let status_label = if status == "published" {
-            "nashr qilingan"
-        } else {
-            "qoralama"
-        };
-        let text = format!(
-            "{emoji} {} {verb}:\n{title_html}\nHolati: {status_label}",
-            escape_html(actor)
+    pub fn notify_document(&self, notice: DocNotification<'_>) {
+        let tashkent = FixedOffset::east_opt(5 * 60 * 60).expect("UTC+5 is a valid offset");
+        let happened_at = Utc::now().with_timezone(&tashkent);
+        let text = document_message(
+            notice.event,
+            notice.doc_id,
+            notice.title,
+            notice.status,
+            notice.category,
+            notice.actor,
+            notice.block_count,
+            notice.changes,
+            self.inner.base_url.as_deref(),
+            &happened_at,
         );
 
         let this = self.clone();
@@ -311,6 +312,61 @@ impl Telegram {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn document_message(
+    event: DocEvent,
+    doc_id: Uuid,
+    title: &str,
+    status: &str,
+    category: &str,
+    actor: &str,
+    block_count: usize,
+    changes: &[String],
+    base_url: Option<&str>,
+    happened_at: &DateTime<FixedOffset>,
+) -> String {
+    let heading = match event {
+        DocEvent::Created => "🆕 <b>Yangi hujjat yaratildi</b>",
+        DocEvent::Updated => "✏️ <b>Hujjat yangilandi</b>",
+        DocEvent::Restored => "♻️ <b>Hujjat versiyasi tiklandi</b>",
+    };
+    let title_html = match base_url {
+        Some(base) => format!(
+            "<a href=\"{}/templates/docs/{doc_id}\">{}</a>",
+            escape_html_attribute(base.trim_end_matches('/')),
+            escape_html(title)
+        ),
+        None => format!("<b>{}</b>", escape_html(title)),
+    };
+    let status_label = if status == "published" {
+        "✅ Nashr qilingan"
+    } else {
+        "📝 Qoralama"
+    };
+    let mut text = format!(
+        "{heading}\n\n\
+         📄 <b>Hujjat:</b> {title_html}\n\
+         📂 <b>Bo'lim:</b> {}\n\
+         📌 <b>Holati:</b> {status_label}\n\
+         💬 <b>Q&amp;A bloklari:</b> {block_count} ta\n\
+         👤 <b>Amalni bajardi:</b> <code>{}</code>\n\
+         🕒 <b>Vaqt:</b> {} (Toshkent)",
+        escape_html(category),
+        escape_html(actor),
+        happened_at.format("%d.%m.%Y, %H:%M")
+    );
+
+    if !changes.is_empty() {
+        text.push_str("\n\n📝 <b>O'zgarishlar:</b>");
+        for change in changes {
+            text.push_str("\n• ");
+            text.push_str(&escape_html(change));
+        }
+    }
+
+    text
+}
+
 /// The three characters HTML parse_mode treats as markup.
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -318,13 +374,51 @@ fn escape_html(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// Telegram parses links as HTML attributes, where quotes must be encoded too.
+fn escape_html_attribute(s: &str) -> String {
+    escape_html(s).replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::escape_html;
+    use chrono::{FixedOffset, TimeZone};
+    use uuid::Uuid;
+
+    use super::{DocEvent, document_message, escape_html};
 
     #[test]
     fn escape_html_covers_markup_characters() {
         assert_eq!(escape_html("a < b & c > d"), "a &lt; b &amp; c &gt; d");
         assert_eq!(escape_html("plain title"), "plain title");
+    }
+
+    #[test]
+    fn document_message_contains_detailed_escaped_context() {
+        let at = FixedOffset::east_opt(5 * 60 * 60)
+            .unwrap()
+            .with_ymd_and_hms(2026, 12, 1, 14, 35, 0)
+            .unwrap();
+        let id = Uuid::parse_str("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa").unwrap();
+        let text = document_message(
+            DocEvent::Updated,
+            id,
+            "Linux <asoslari>",
+            "published",
+            "Tizim & tarmoq",
+            "@ali",
+            3,
+            &["Sarlavha yangilandi".into(), "Q&A: 2 ta → 3 ta".into()],
+            Some("https://portal.example.uz/"),
+            &at,
+        );
+
+        assert!(text.contains("✏️ <b>Hujjat yangilandi</b>"));
+        assert!(text.contains("Linux &lt;asoslari&gt;</a>"));
+        assert!(text.contains("Tizim &amp; tarmoq"));
+        assert!(text.contains("💬 <b>Q&amp;A bloklari:</b> 3 ta"));
+        assert!(text.contains("👤 <b>Amalni bajardi:</b> <code>@ali</code>"));
+        assert!(text.contains("• Q&amp;A: 2 ta → 3 ta"));
+        assert!(text.contains("01.12.2026, 14:35 (Toshkent)"));
+        assert!(text.contains("https://portal.example.uz/templates/docs/aaaaaaaa"));
     }
 }

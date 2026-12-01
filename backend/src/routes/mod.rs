@@ -61,7 +61,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .nest("/auth", auth::routes())
-        .nest("/templates", templates::routes())
+        .nest("/templates", templates::routes(state.config.max_docx_bytes))
         .nest("/users", users::routes())
         .nest("/audit", audit::routes())
         .nest("/analytics", analytics::routes())

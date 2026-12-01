@@ -114,6 +114,7 @@ ENV BIND_ADDR=0.0.0.0:3000 \
     STATIC_DIR=static \
     UPLOADS_DIR=/app/uploads \
     MAX_UPLOAD_BYTES=5242880 \
+    MAX_DOCX_BYTES=104857600 \
     RUST_LOG=info
 
 # Supplied at run time, never baked in:

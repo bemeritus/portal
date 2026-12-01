@@ -140,6 +140,7 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=CHANGE_ME_ADMIN_PASSWORD
 UPLOADS_DIR=/opt/portal/uploads
 MAX_UPLOAD_BYTES=5242880
+MAX_DOCX_BYTES=104857600
 
 # --- Server ---
 BIND_ADDR=127.0.0.1:3000
@@ -223,8 +224,9 @@ server {
     listen 80;
     server_name kb.example.com;
 
-    # 5 MB lik rasm yuklashga ruxsat (MAX_UPLOAD_BYTES ustidan biroz zaxira).
-    client_max_body_size 6M;
+    # DOCX import 100 MB gacha; rasmlar ilova ichida baribir
+    # MAX_UPLOAD_BYTES bilan cheklanadi.
+    client_max_body_size 101M;
 
     location / {
         proxy_pass http://127.0.0.1:3000;

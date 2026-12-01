@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowDown, ArrowLeft, ArrowUp, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, FileUp, Loader2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -22,11 +22,11 @@ import { Label } from "@/components/ui/label";
 import { errorMessage } from "../api/client";
 import { categories as categoriesApi, documents as documentsApi } from "../api/endpoints";
 import { ConfirmButton } from "../components/ConfirmButton";
-import { ErrorFlash } from "../components/Flash";
+import { ErrorFlash, Flash } from "../components/Flash";
 import { Spinner } from "../components/Loading";
 import { MarkdownEditor } from "../components/MarkdownEditor";
 import { Select } from "../components/Select";
-import type { DocumentBody, QaBlockInput } from "../api/types";
+import type { DocumentBody, DocxPreview, DocxWarning, QaBlockInput } from "../api/types";
 
 /** A block plus the identity React lists need. */
 interface EditableBlock extends QaBlockInput {
@@ -38,6 +38,17 @@ let nextKey = 1;
 function newBlock(block: QaBlockInput = { question: "", answer: "" }): EditableBlock {
   return { ...block, key: nextKey++ };
 }
+
+const docxWarningKeys: Record<DocxWarning, `editor.docxWarning.${DocxWarning}`> = {
+  tables_plain: "editor.docxWarning.tables_plain",
+  title_from_filename: "editor.docxWarning.title_from_filename",
+  single_block: "editor.docxWarning.single_block",
+  preamble_block: "editor.docxWarning.preamble_block",
+  image_unresolved: "editor.docxWarning.image_unresolved",
+  image_unsafe: "editor.docxWarning.image_unsafe",
+  image_missing: "editor.docxWarning.image_missing",
+  image_unsupported: "editor.docxWarning.image_unsupported",
+};
 
 export function EditorPage() {
   const { id } = useParams();
@@ -51,6 +62,8 @@ export function EditorPage() {
   const [status, setStatus] = useState("draft");
   const [blocks, setBlocks] = useState<EditableBlock[]>(() => [newBlock()]);
   const [error, setError] = useState<string | null>(null);
+  const [docxFile, setDocxFile] = useState<File | null>(null);
+  const [docxResult, setDocxResult] = useState<DocxPreview | null>(null);
 
   const heading = isEdit ? t("editor.editDocument") : t("editor.newDocument");
   const backHref = isEdit ? `/templates/docs/${id}` : "/templates";
@@ -102,9 +115,21 @@ export function EditorPage() {
     onError: (e) => setError(errorMessage(e)),
   });
 
+  const docxImport = useMutation({
+    mutationFn: (file: File) => documentsApi.importDocx(file),
+    onSuccess: (preview) => {
+      setTitle(preview.title);
+      setBlocks(
+        preview.blocks.length > 0 ? preview.blocks.map((block) => newBlock(block)) : [newBlock()],
+      );
+      setDocxResult(preview);
+      setError(null);
+    },
+  });
+
   const titleMissing = title.trim() === "";
   const categoryMissing = categoryId === "";
-  const busy = save.isPending;
+  const busy = save.isPending || docxImport.isPending;
 
   function updateBlock(key: number, patch: Partial<QaBlockInput>) {
     setBlocks((prev) => prev.map((b) => (b.key === key ? { ...b, ...patch } : b)));
@@ -169,6 +194,65 @@ export function EditorPage() {
       <h1>{heading}</h1>
 
       <form onSubmit={onSubmit}>
+        <Card className="mb-4">
+          <CardContent className="space-y-3">
+            <div>
+              <h2 className="text-base font-semibold">{t("editor.docxImport")}</h2>
+              <p className="text-sm text-muted-foreground">{t("editor.docxImportHint")}</p>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-64 flex-1 space-y-1.5">
+                <Label htmlFor="docx-file">{t("editor.docxFile")}</Label>
+                <Input
+                  id="docx-file"
+                  type="file"
+                  accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  disabled={busy}
+                  onChange={(event) => {
+                    setDocxFile(event.target.files?.[0] ?? null);
+                    setDocxResult(null);
+                    docxImport.reset();
+                  }}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!docxFile || busy}
+                onClick={() => docxFile && docxImport.mutate(docxFile)}
+              >
+                {docxImport.isPending ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <FileUp />
+                )}
+                {docxImport.isPending ? t("editor.docxImporting") : t("editor.docxPreview")}
+              </Button>
+            </div>
+            <ErrorFlash error={docxImport.error ? errorMessage(docxImport.error) : null} />
+            {docxResult && (
+              <>
+                <Flash kind="ok">
+                  {t("editor.docxImported", {
+                    blocks: docxResult.blocks.length,
+                    images: docxResult.images_imported,
+                  })}
+                </Flash>
+                {docxResult.warnings.length > 0 && (
+                  <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                    <div className="font-medium">{t("editor.docxReview")}</div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                      {[...new Set(docxResult.warnings)].map((warning) => (
+                        <li key={warning}>{t(docxWarningKeys[warning])}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
         <Card>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">

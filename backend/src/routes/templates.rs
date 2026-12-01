@@ -6,13 +6,14 @@
 //! their own `AdminUser` guard.
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
 
 use crate::db::AppState;
 
 use super::{categories, documents};
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(docx_limit: usize) -> Router<AppState> {
     Router::new()
         .nest("/categories", categories::routes())
         .nest("/documents", documents::routes())
@@ -20,4 +21,9 @@ pub fn routes() -> Router<AppState> {
         .route("/bookmarks", get(documents::list_bookmarks))
         // The editor's live markdown preview, rendered by the one sanitized path.
         .route("/preview", post(documents::preview_markdown))
+        // Leave multipart framing headroom above the configured DOCX limit.
+        .route(
+            "/import/docx",
+            post(crate::docx::preview).layer(DefaultBodyLimit::max(docx_limit + 4096)),
+        )
 }

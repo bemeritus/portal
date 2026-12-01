@@ -16,6 +16,7 @@ mod content;
 mod db;
 mod dc;
 mod diff;
+mod docx;
 mod error;
 mod healthcheck;
 mod models;

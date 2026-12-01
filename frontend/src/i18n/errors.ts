@@ -149,6 +149,30 @@ export const EXACT: Record<string, { ru: string; uz: string }> = {
     ru: "В запросе нет поля «file»",
     uz: "So'rovda 'file' maydoni yo'q",
   },
+  "Only DOCX files are allowed": {
+    ru: "Разрешены только файлы DOCX",
+    uz: "Faqat DOCX fayllarga ruxsat beriladi",
+  },
+  "The file is not a valid DOCX package": {
+    ru: "Файл не является корректным документом DOCX",
+    uz: "Fayl yaroqli DOCX hujjati emas",
+  },
+  "The DOCX does not contain importable text": {
+    ru: "DOCX не содержит текста, который можно импортировать",
+    uz: "DOCX ichida import qilinadigan matn yo'q",
+  },
+  "The DOCX package contains too many files": {
+    ru: "Внутри DOCX слишком много файлов",
+    uz: "DOCX ichida juda ko'p fayl bor",
+  },
+  "The expanded DOCX package is too large": {
+    ru: "DOCX слишком велик после распаковки",
+    uz: "DOCX arxivdan ochilganda juda katta",
+  },
+  "An embedded image exceeds the size limit": {
+    ru: "Встроенное изображение превышает допустимый размер",
+    uz: "Ichki rasm ruxsat etilgan hajmdan katta",
+  },
 
   // tool_access.rs, users.rs (internal tools)
   "You do not have access to this tool": {

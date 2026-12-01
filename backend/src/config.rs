@@ -10,6 +10,9 @@ pub struct Config {
     pub admin_password: String,
     pub uploads_dir: String,
     pub max_upload_bytes: usize,
+    /// Maximum size of a DOCX submitted for import. Kept separate from image
+    /// uploads because Word documents can legitimately contain much more data.
+    pub max_docx_bytes: usize,
     /// The ceiling for a work-log video. Far larger than an image, since a
     /// short clip of a rack or a cable run runs to hundreds of megabytes.
     pub max_video_bytes: usize,
@@ -58,6 +61,10 @@ impl Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(5 * 1024 * 1024),
+            max_docx_bytes: std::env::var("MAX_DOCX_BYTES")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(100 * 1024 * 1024),
             max_video_bytes: std::env::var("MAX_VIDEO_BYTES")
                 .ok()
                 .and_then(|v| v.parse().ok())
