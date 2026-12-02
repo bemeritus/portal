@@ -8,6 +8,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,12 +37,12 @@ export function CategoriesPage() {
   const { user } = useAuth();
   const { t } = useTranslation();
   const [name, setName] = useState("");
-  const [subcategoryName, setSubcategoryName] = useState("");
+  const [subcategoryNames, setSubcategoryNames] = useState([""]);
   const [createError, setCreateError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<Category | null>(null);
-  const [editingSubcategoryName, setEditingSubcategoryName] = useState("");
+  const [editingSubcategoryNames, setEditingSubcategoryNames] = useState([""]);
 
   useEffect(() => {
     document.title = t("docTitle", { page: t("categories.heading"), app: t("app.name") });
@@ -65,17 +66,18 @@ export function CategoriesPage() {
       categoriesApi.create({
         name,
         parent_id: null,
-        subcategory_name: subcategoryName.trim() || null,
+        subcategory_names: subcategoryNames.map((item) => item.trim()).filter(Boolean),
       }),
     onSuccess: async (category) => {
+      const createdSubcategories = subcategoryNames.map((item) => item.trim()).filter(Boolean);
       setName("");
-      setSubcategoryName("");
+      setSubcategoryNames([""]);
       setCreateError(null);
       setNotice(
-        subcategoryName.trim()
-          ? t("categories.createdWithSubcategory", {
+        createdSubcategories.length
+          ? t("categories.createdWithSubcategories", {
               name: category.name,
-              subcategory: subcategoryName.trim(),
+              subcategories: createdSubcategories.join(", "),
             })
           : t("categories.created", { name: category.name }),
       );
@@ -89,12 +91,14 @@ export function CategoriesPage() {
       categoriesApi.update(category.id, {
         name: category.name,
         parent_id: category.parent_id,
-        subcategory_name:
-          category.parent_id === null ? editingSubcategoryName.trim() || null : null,
+        subcategory_names:
+          category.parent_id === null
+            ? editingSubcategoryNames.map((item) => item.trim()).filter(Boolean)
+            : [],
       }),
     onSuccess: async () => {
       setEditing(null);
-      setEditingSubcategoryName("");
+      setEditingSubcategoryNames([""]);
       setRowError(null);
       setNotice(t("categories.saved"));
       await invalidate();
@@ -118,6 +122,13 @@ export function CategoriesPage() {
     create.mutate();
   }
 
+  function startEditing(category: Category) {
+    setRowError(null);
+    setNotice(null);
+    setEditingSubcategoryNames([""]);
+    setEditing(category);
+  }
+
   return (
     <>
       <h1>{t("categories.heading")}</h1>
@@ -128,8 +139,8 @@ export function CategoriesPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={onCreate}>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-48 flex-1 space-y-1.5">
+            <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="cat-name">{t("categories.mainCategory")}</Label>
                 <Input
                   id="cat-name"
@@ -138,18 +149,56 @@ export function CategoriesPage() {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              <div className="min-w-48 flex-1 space-y-1.5">
-                <Label htmlFor="cat-subcategory">{t("categories.subcategory")}</Label>
-                <Input
-                  id="cat-subcategory"
-                  type="text"
-                  value={subcategoryName}
-                  placeholder={t("categories.subcategoryPlaceholder")}
-                  onChange={(e) => setSubcategoryName(e.target.value)}
-                />
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="cat-subcategory-0">{t("categories.subcategories")}</Label>
+                {subcategoryNames.map((subcategoryName, index) => (
+                  <div className="flex gap-2" key={index}>
+                    <Input
+                      id={`cat-subcategory-${index}`}
+                      type="text"
+                      value={subcategoryName}
+                      placeholder={t("categories.subcategoryPlaceholder")}
+                      onChange={(e) =>
+                        setSubcategoryNames((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index ? e.target.value : item,
+                          ),
+                        )
+                      }
+                    />
+                    {subcategoryNames.length > 1 && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="outline"
+                        aria-label={t("categories.removeSubcategory")}
+                        onClick={() =>
+                          setSubcategoryNames((current) =>
+                            current.filter((_, itemIndex) => itemIndex !== index),
+                          )
+                        }
+                      >
+                        <X />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSubcategoryNames((current) => [...current, ""])}
+                >
+                  <Plus />
+                  {t("categories.addSubcategory")}
+                </Button>
                 <p className="text-xs text-muted-foreground">{t("categories.subcategoryHint")}</p>
               </div>
-              <Button type="submit" disabled={create.isPending || !name.trim()}>
+              <Button
+                className="w-full md:w-auto xl:mt-7"
+                type="submit"
+                disabled={create.isPending || !name.trim()}
+              >
                 {create.isPending ? t("common.adding") : t("common.add")}
               </Button>
             </div>
@@ -221,13 +270,61 @@ export function CategoriesPage() {
                         onChange={(e) => setEditing({ ...editing, name: e.target.value })}
                       />
                     ) : (
-                      <Input
-                        type="text"
-                        value={editingSubcategoryName}
-                        aria-label={t("categories.subcategory")}
-                        placeholder={t("categories.subcategoryPlaceholder")}
-                        onChange={(e) => setEditingSubcategoryName(e.target.value)}
-                      />
+                      <div className="space-y-2">
+                        {list.data.some((item) => item.parent_id === editing.id) && (
+                          <p className="text-xs text-muted-foreground">
+                            {t("categories.existingSubcategories", {
+                              subcategories: list.data
+                                .filter((item) => item.parent_id === editing.id)
+                                .map((item) => item.name)
+                                .join(", "),
+                            })}
+                          </p>
+                        )}
+                        {editingSubcategoryNames.map((subcategoryName, index) => (
+                          <div className="flex gap-2" key={index}>
+                            <Input
+                              type="text"
+                              value={subcategoryName}
+                              aria-label={t("categories.subcategory")}
+                              placeholder={t("categories.subcategoryPlaceholder")}
+                              onChange={(e) =>
+                                setEditingSubcategoryNames((current) =>
+                                  current.map((item, itemIndex) =>
+                                    itemIndex === index ? e.target.value : item,
+                                  ),
+                                )
+                              }
+                            />
+                            {editingSubcategoryNames.length > 1 && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="outline"
+                                aria-label={t("categories.removeSubcategory")}
+                                onClick={() =>
+                                  setEditingSubcategoryNames((current) =>
+                                    current.filter((_, itemIndex) => itemIndex !== index),
+                                  )
+                                }
+                              >
+                                <X />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setEditingSubcategoryNames((current) => [...current, ""])
+                          }
+                        >
+                          <Plus />
+                          {t("categories.addSubcategory")}
+                        </Button>
+                      </div>
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
@@ -266,15 +363,21 @@ export function CategoriesPage() {
                         size="sm"
                         variant="outline"
                         type="button"
-                        onClick={() => {
-                          setRowError(null);
-                          setNotice(null);
-                          setEditingSubcategoryName("");
-                          setEditing(category);
-                        }}
+                        onClick={() => startEditing(category)}
                       >
                         {t("common.rename")}
                       </Button>
+                      {category.parent_id === null && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          type="button"
+                          onClick={() => startEditing(category)}
+                        >
+                          <Plus />
+                          {t("categories.addSubcategory")}
+                        </Button>
+                      )}
                       {/* Deleting a category stays admin-only. */}
                       {user?.is_admin && (
                         <ConfirmButton

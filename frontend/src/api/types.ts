@@ -292,7 +292,7 @@ export interface DocumentBody {
 export interface CategoryBody {
   name: string;
   parent_id: Uuid | null;
-  subcategory_name?: string | null;
+  subcategory_names?: string[];
 }
 
 export interface CreateUserBody {

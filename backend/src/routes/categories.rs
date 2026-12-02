@@ -30,7 +30,28 @@ pub fn routes() -> Router<AppState> {
 pub struct CategoryBody {
     name: String,
     parent_id: Option<Uuid>,
+    #[serde(default)]
+    subcategory_names: Vec<String>,
+    // Kept for clients deployed before multiple subcategories were supported.
     subcategory_name: Option<String>,
+}
+
+impl CategoryBody {
+    fn normalized_subcategory_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for name in self
+            .subcategory_names
+            .iter()
+            .map(String::as_str)
+            .chain(self.subcategory_name.as_deref())
+        {
+            let name = name.trim();
+            if !name.is_empty() && !names.iter().any(|existing| existing == name) {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
 }
 
 /// Every category — any signed-in user sees them all.
@@ -61,13 +82,8 @@ async fn create(
         return Err(ApiError::BadRequest("Category name is required".into()));
     }
     let slug = slugify(&name);
-    let subcategory_name = body
-        .subcategory_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_string);
-    if body.parent_id.is_some() && subcategory_name.is_some() {
+    let subcategory_names = body.normalized_subcategory_names();
+    if body.parent_id.is_some() && !subcategory_names.is_empty() {
         return Err(ApiError::BadRequest(
             "Choose either a parent or a new subcategory, not both".into(),
         ));
@@ -114,7 +130,7 @@ async fn create(
     )
     .await?;
 
-    if let Some(subcategory_name) = subcategory_name {
+    for subcategory_name in subcategory_names {
         let subcategory_slug = slugify(&subcategory_name);
         let subcategory = sqlx::query_as::<_, Category>(
             "INSERT INTO categories (name, slug, parent_id) VALUES ($1, $2, $3)
@@ -167,13 +183,8 @@ async fn update(
         return Err(ApiError::BadRequest("Category name is required".into()));
     }
     let slug = slugify(&name);
-    let subcategory_name = body
-        .subcategory_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_string);
-    if body.parent_id.is_some() && subcategory_name.is_some() {
+    let subcategory_names = body.normalized_subcategory_names();
+    if body.parent_id.is_some() && !subcategory_names.is_empty() {
         return Err(ApiError::BadRequest(
             "Choose either a parent or a new subcategory, not both".into(),
         ));
@@ -232,7 +243,7 @@ async fn update(
     )
     .await?;
 
-    if let Some(subcategory_name) = subcategory_name {
+    for subcategory_name in subcategory_names {
         let subcategory_slug = slugify(&subcategory_name);
         let subcategory = sqlx::query_as::<_, Category>(
             "INSERT INTO categories (name, slug, parent_id) VALUES ($1, $2, $3)
