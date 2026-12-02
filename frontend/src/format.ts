@@ -1,4 +1,11 @@
+import type { Category } from "./api/types";
+
 /** Dates, shown the same way everywhere. */
+
+/** A subcategory keeps its context anywhere it appears in a flat picker. */
+export function categoryLabel(category: Pick<Category, "name" | "parent_name">): string {
+  return category.parent_name ? `${category.parent_name} / ${category.name}` : category.name;
+}
 
 /** A date for a list or a header: local, day-level. */
 export function formatDate(iso: string): string {

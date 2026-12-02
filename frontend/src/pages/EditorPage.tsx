@@ -58,7 +58,8 @@ export function EditorPage() {
   const queryClient = useQueryClient();
 
   const [title, setTitle] = useState("");
-  const [categoryId, setCategoryId] = useState("");
+  const [mainCategoryId, setMainCategoryId] = useState("");
+  const [subcategoryId, setSubcategoryId] = useState("");
   const [status, setStatus] = useState("draft");
   const [blocks, setBlocks] = useState<EditableBlock[]>(() => [newBlock()]);
   const [error, setError] = useState<string | null>(null);
@@ -90,12 +91,14 @@ export function EditorPage() {
   // of the same data does not stamp over edits in progress.
   const draft = draftQuery.data;
   useEffect(() => {
-    if (!draft) return;
+    if (!draft || !categoriesQuery.data) return;
+    const category = categoriesQuery.data.find((item) => item.id === draft.category_id);
     setTitle(draft.title);
-    setCategoryId(draft.category_id);
+    setMainCategoryId(category?.parent_id ?? draft.category_id);
+    setSubcategoryId(category?.parent_id ? draft.category_id : "");
     setStatus(draft.status);
     setBlocks(draft.blocks.length > 0 ? draft.blocks.map((b) => newBlock(b)) : [newBlock()]);
-  }, [draft]);
+  }, [draft, categoriesQuery.data]);
 
   const save = useMutation({
     mutationFn: async (body: DocumentBody) => {
@@ -128,7 +131,7 @@ export function EditorPage() {
   });
 
   const titleMissing = title.trim() === "";
-  const categoryMissing = categoryId === "";
+  const categoryMissing = mainCategoryId === "";
   const busy = save.isPending || docxImport.isPending;
 
   function updateBlock(key: number, patch: Partial<QaBlockInput>) {
@@ -152,7 +155,7 @@ export function EditorPage() {
     setError(null);
     save.mutate({
       title,
-      category_id: categoryId,
+      category_id: subcategoryId || mainCategoryId,
       status,
       // Strip the client-side key: the server's shape has no room for it.
       blocks: blocks.map(({ question, answer }) => ({ question, answer })),
@@ -268,15 +271,23 @@ export function EditorPage() {
 
             <div className="flex flex-wrap gap-3">
               <div className="min-w-48 flex-1 space-y-1.5">
-                <Label htmlFor="cat">{t("editor.category")}</Label>
+                <Label htmlFor="cat">{t("editor.mainCategory")}</Label>
                 <Select
                   id="cat"
-                  ariaLabel={t("editor.category")}
-                  value={categoryId}
-                  onChange={setCategoryId}
+                  ariaLabel={t("editor.mainCategory")}
+                  value={mainCategoryId}
+                  onChange={(value) => {
+                    setMainCategoryId(value);
+                    setSubcategoryId("");
+                  }}
                   options={[
                     { value: "", label: t("editor.choose") },
-                    ...(categoriesQuery.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+                    ...(categoriesQuery.data ?? [])
+                      .filter((c) => c.parent_id === null)
+                      .map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                    })),
                   ]}
                 />
                 {/* Explains an empty picker, which otherwise looks broken. */}
@@ -286,6 +297,25 @@ export function EditorPage() {
                 {categoriesQuery.data?.length === 0 && (
                   <p className="text-[13px] text-muted-foreground">{t("editor.noWritable")}</p>
                 )}
+              </div>
+
+              <div className="min-w-48 flex-1 space-y-1.5">
+                <Label htmlFor="subcat">{t("editor.subcategory")}</Label>
+                <Select
+                  id="subcat"
+                  ariaLabel={t("editor.subcategory")}
+                  value={subcategoryId}
+                  onChange={setSubcategoryId}
+                  options={[
+                    { value: "", label: t("editor.noSubcategory") },
+                    ...(categoriesQuery.data ?? [])
+                      .filter((c) => c.parent_id === mainCategoryId)
+                      .map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
+                <p className="text-[13px] text-muted-foreground">
+                  {t("editor.subcategoryHint")}
+                </p>
               </div>
 
               <div className="min-w-48 flex-1 space-y-1.5">

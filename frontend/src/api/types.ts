@@ -34,6 +34,8 @@ export interface Category {
   id: Uuid;
   name: string;
   slug: string;
+  parent_id: Uuid | null;
+  parent_name: string | null;
   created_at: Timestamp;
 }
 
@@ -289,6 +291,8 @@ export interface DocumentBody {
 
 export interface CategoryBody {
   name: string;
+  parent_id: Uuid | null;
+  subcategory_name?: string | null;
 }
 
 export interface CreateUserBody {

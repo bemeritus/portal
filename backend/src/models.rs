@@ -61,6 +61,8 @@ pub struct Category {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
+    pub parent_id: Option<Uuid>,
+    pub parent_name: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 

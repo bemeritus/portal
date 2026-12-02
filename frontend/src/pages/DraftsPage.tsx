@@ -24,6 +24,7 @@ import { DocCard } from "../components/DocCard";
 import { ErrorFlash } from "../components/Flash";
 import { Empty, Skeletons } from "../components/Loading";
 import { Select } from "../components/Select";
+import { categoryLabel } from "../format";
 
 /** How long to wait after the last keystroke before asking the server. */
 const TYPING_PAUSE_MS = 250;
@@ -121,7 +122,10 @@ export function DraftsPage() {
               onChange={setCategory}
               options={[
                 { value: "", label: t("home.allCategories") },
-                ...(categoriesQuery.data ?? []).map((c) => ({ value: c.id, label: c.name })),
+                ...(categoriesQuery.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: categoryLabel(c),
+                })),
               ]}
             />
             {categoriesQuery.error && <ErrorFlash error={errorMessage(categoriesQuery.error)} />}

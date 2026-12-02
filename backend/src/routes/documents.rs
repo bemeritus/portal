@@ -127,7 +127,7 @@ async fn list(
                             OR b.answer ILIKE '%' || $1 || '%')
                    )
               ))
-           AND ($2::uuid IS NULL OR d.category_id = $2)
+           AND ($2::uuid IS NULL OR d.category_id = $2 OR c.parent_id = $2)
            AND ($3::text IS NULL OR d.status = $3)
          ORDER BY d.created_at DESC",
     )

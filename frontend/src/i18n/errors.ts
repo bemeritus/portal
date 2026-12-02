@@ -141,6 +141,26 @@ export const EXACT: Record<string, { ru: string; uz: string }> = {
     ru: "Файл превышает допустимый размер",
     uz: "Fayl ruxsat etilgan hajmdan katta",
   },
+  "A category cannot be its own parent": {
+    ru: "Категория не может быть родительской для самой себя",
+    uz: "Kategoriya o'ziga o'zi asosiy kategoriya bo'la olmaydi",
+  },
+  "Choose either a parent or a new subcategory, not both": {
+    ru: "Выберите родительскую категорию или новую подкатегорию, но не оба варианта",
+    uz: "Asosiy kategoriya yoki yangi subkategoriyadan faqat bittasini tanlang",
+  },
+  "Parent category must be a top-level category": {
+    ru: "Родительской может быть только основная категория",
+    uz: "Faqat asosiy kategoriya parent bo'lishi mumkin",
+  },
+  "A category with subcategories cannot become a subcategory": {
+    ru: "Категорию с подкатегориями нельзя сделать подкатегорией",
+    uz: "Subkategoriyalari bor kategoriyani subkategoriya qilib bo'lmaydi",
+  },
+  "Cannot delete a category that still has documents or subcategories": {
+    ru: "Нельзя удалить категорию, пока в ней есть документы или подкатегории",
+    uz: "Ichida hujjatlar yoki subkategoriyalar bor kategoriyani o'chirib bo'lmaydi",
+  },
   "Only PNG, JPEG, GIF or WebP images are allowed": {
     ru: "Разрешены только изображения PNG, JPEG, GIF или WebP",
     uz: "Faqat PNG, JPEG, GIF yoki WebP rasmlarga ruxsat beriladi",

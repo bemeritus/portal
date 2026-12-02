@@ -1,9 +1,8 @@
 /**
  * `/templates/categories` — category management (FR-9, FR-24).
  *
- * Deleting is refused by the server while documents still reference the
- * category; the grants on it cascade away. Both outcomes come back as the
- * server's own sentence, so this page does not try to predict either.
+ * Deleting is refused by the server while documents or subcategories still
+ * reference the category. The server owns that rule and its error message.
  */
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -28,6 +27,7 @@ import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { ErrorFlash, Flash } from "../components/Flash";
 import { Empty, Spinner } from "../components/Loading";
+import { Select } from "../components/Select";
 import { formatDate } from "../format";
 import type { Category } from "../api/types";
 
@@ -36,10 +36,12 @@ export function CategoriesPage() {
   const { user } = useAuth();
   const { t } = useTranslation();
   const [name, setName] = useState("");
+  const [subcategoryName, setSubcategoryName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<Category | null>(null);
+  const [editingSubcategoryName, setEditingSubcategoryName] = useState("");
 
   useEffect(() => {
     document.title = t("docTitle", { page: t("categories.heading"), app: t("app.name") });
@@ -59,11 +61,24 @@ export function CategoriesPage() {
     ]);
 
   const create = useMutation({
-    mutationFn: () => categoriesApi.create({ name }),
+    mutationFn: () =>
+      categoriesApi.create({
+        name,
+        parent_id: null,
+        subcategory_name: subcategoryName.trim() || null,
+      }),
     onSuccess: async (category) => {
       setName("");
+      setSubcategoryName("");
       setCreateError(null);
-      setNotice(t("categories.created", { name: category.name }));
+      setNotice(
+        subcategoryName.trim()
+          ? t("categories.createdWithSubcategory", {
+              name: category.name,
+              subcategory: subcategoryName.trim(),
+            })
+          : t("categories.created", { name: category.name }),
+      );
       await invalidate();
     },
     onError: (e) => setCreateError(errorMessage(e)),
@@ -73,9 +88,13 @@ export function CategoriesPage() {
     mutationFn: (category: Category) =>
       categoriesApi.update(category.id, {
         name: category.name,
+        parent_id: category.parent_id,
+        subcategory_name:
+          category.parent_id === null ? editingSubcategoryName.trim() || null : null,
       }),
     onSuccess: async () => {
       setEditing(null);
+      setEditingSubcategoryName("");
       setRowError(null);
       setNotice(t("categories.saved"));
       await invalidate();
@@ -111,13 +130,24 @@ export function CategoriesPage() {
           <form onSubmit={onCreate}>
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-48 flex-1 space-y-1.5">
-                <Label htmlFor="cat-name">{t("categories.name")}</Label>
+                <Label htmlFor="cat-name">{t("categories.mainCategory")}</Label>
                 <Input
                   id="cat-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
+              </div>
+              <div className="min-w-48 flex-1 space-y-1.5">
+                <Label htmlFor="cat-subcategory">{t("categories.subcategory")}</Label>
+                <Input
+                  id="cat-subcategory"
+                  type="text"
+                  value={subcategoryName}
+                  placeholder={t("categories.subcategoryPlaceholder")}
+                  onChange={(e) => setSubcategoryName(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">{t("categories.subcategoryHint")}</p>
               </div>
               <Button type="submit" disabled={create.isPending || !name.trim()}>
                 {create.isPending ? t("common.adding") : t("common.add")}
@@ -145,8 +175,8 @@ export function CategoriesPage() {
         <Table className="min-w-160">
           <TableHeader>
             <TableRow>
-              <TableHead>{t("categories.thName")}</TableHead>
-              <TableHead>{t("categories.thSlug")}</TableHead>
+              <TableHead>{t("categories.mainCategory")}</TableHead>
+              <TableHead>{t("categories.subcategory")}</TableHead>
               <TableHead>{t("categories.thCreated")}</TableHead>
               <TableHead />
             </TableRow>
@@ -156,14 +186,50 @@ export function CategoriesPage() {
               editing?.id === category.id ? (
                 <TableRow key={category.id}>
                   <TableCell>
-                    <Input
-                      type="text"
-                      value={editing.name}
-                      aria-label={t("categories.nameAria")}
-                      onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                    />
+                    {editing.parent_id ? (
+                      <Select
+                        ariaLabel={t("categories.mainCategory")}
+                        value={editing.parent_id}
+                        onChange={(value) =>
+                          setEditing({ ...editing, parent_id: value || null })
+                        }
+                        options={list.data
+                          .filter(
+                            (candidate) =>
+                              candidate.parent_id === null && candidate.id !== editing.id,
+                          )
+                          .map((candidate) => ({
+                            value: candidate.id,
+                            label: candidate.name,
+                          }))}
+                      />
+                    ) : (
+                      <Input
+                        type="text"
+                        value={editing.name}
+                        aria-label={t("categories.mainCategory")}
+                        onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                      />
+                    )}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{category.slug}</TableCell>
+                  <TableCell>
+                    {editing.parent_id ? (
+                      <Input
+                        type="text"
+                        value={editing.name}
+                        aria-label={t("categories.subcategory")}
+                        onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                      />
+                    ) : (
+                      <Input
+                        type="text"
+                        value={editingSubcategoryName}
+                        aria-label={t("categories.subcategory")}
+                        placeholder={t("categories.subcategoryPlaceholder")}
+                        onChange={(e) => setEditingSubcategoryName(e.target.value)}
+                      />
+                    )}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">
                     {formatDate(category.created_at)}
                   </TableCell>
@@ -185,11 +251,11 @@ export function CategoriesPage() {
                 </TableRow>
               ) : (
                 <TableRow key={category.id}>
-                  <TableCell>{category.name}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <code className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-xs">
-                      {category.slug}
-                    </code>
+                  <TableCell className={category.parent_id ? "text-muted-foreground" : "font-medium"}>
+                    {category.parent_name ?? category.name}
+                  </TableCell>
+                  <TableCell className={category.parent_id ? "font-medium" : "text-muted-foreground"}>
+                    {category.parent_id ? category.name : "—"}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {formatDate(category.created_at)}
@@ -203,6 +269,7 @@ export function CategoriesPage() {
                         onClick={() => {
                           setRowError(null);
                           setNotice(null);
+                          setEditingSubcategoryName("");
                           setEditing(category);
                         }}
                       >
