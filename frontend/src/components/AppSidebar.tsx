@@ -16,6 +16,7 @@ import {
   ClipboardList,
   FileText,
   FolderOpen,
+  SquareKanban,
   Network,
   PencilLine,
   Plus,
@@ -88,6 +89,12 @@ export function AppSidebar({ onSearch }: AppSidebarProps) {
       label: t("nav.categories"),
       icon: FolderOpen,
       active: path.startsWith("/templates/categories"),
+    },
+    {
+      to: "/tasks",
+      label: t("nav.tasks"),
+      icon: SquareKanban,
+      active: path.startsWith("/tasks"),
     },
     {
       to: "/worklog",

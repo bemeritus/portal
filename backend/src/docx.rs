@@ -492,11 +492,21 @@ fn parse_paragraphs(xml: &[u8]) -> Result<ParsedParagraphs, String> {
                 ),
                 _ => {}
             },
+            // The reader hands `&amp;`, `&lt;`, `&#169;` and friends over as
+            // their own events, so a text event never contains an entity.
             Ok(Event::Text(e)) if in_text => {
-                let content = e.xml_content(XmlVersion::Implicit1_0);
-                let unescaped = quick_xml::escape::unescape(&content)
-                    .map_err(|_| "The DOCX contains malformed text entities".to_string())?;
-                run_text.push_str(&unescaped);
+                run_text.push_str(&e.xml_content(XmlVersion::Implicit1_0));
+            }
+            Ok(Event::GeneralRef(e)) if in_text => {
+                let malformed = || "The DOCX contains malformed text entities".to_string();
+                if let Some(ch) = e.resolve_char_ref().map_err(|_| malformed())? {
+                    run_text.push(ch);
+                } else {
+                    let name = e.xml_content(XmlVersion::Implicit1_0);
+                    let resolved = quick_xml::escape::resolve_predefined_entity(&name)
+                        .ok_or_else(malformed)?;
+                    run_text.push_str(resolved);
+                }
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 "t" => in_text = false,
@@ -713,6 +723,19 @@ mod tests {
         assert_eq!(parsed.blocks.len(), 1);
         assert_eq!(parsed.blocks[0].question, "SSH nima?");
         assert_eq!(parsed.blocks[0].answer, "Masofaviy **ulanish**");
+    }
+
+    #[test]
+    fn entities_in_text_survive_the_import() {
+        let xml = r#"<w:document xmlns:w="w"><w:body>
+          <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Shell &amp; pipes</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>&lt;cmd&gt;?</w:t></w:r></w:p>
+          <w:p><w:r><w:t>make &amp;&amp; echo ok &gt; log &#169; &#x41;</w:t></w:r></w:p>
+        </w:body></w:document>"#;
+        let parsed = parse_docx(fixture(xml, None, None), "fallback").unwrap();
+        assert_eq!(parsed.title, "Shell & pipes");
+        assert_eq!(parsed.blocks[0].question, "<cmd>?");
+        assert_eq!(parsed.blocks[0].answer, "make && echo ok > log © A");
     }
 
     #[test]

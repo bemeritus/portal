@@ -18,6 +18,28 @@ export function formatDate(iso: string): string {
   });
 }
 
+/**
+ * A calendar day (`YYYY-MM-DD`, e.g. a task's due date). Parsed as a *local*
+ * date: `new Date("2026-12-10")` would mean UTC midnight and show the day
+ * before anywhere west of Greenwich.
+ */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  if (!y || !m || !d) return day;
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** Today as `YYYY-MM-DD` in the reader's own time zone. */
+export function todayLocal(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /** A date with the time of day, local to the reader — for a work-log entry,
  * where "when the work happened" is a moment, not just a day. */
 export function formatDateTime(iso: string): string {

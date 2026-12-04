@@ -1,5 +1,6 @@
 //! Telegram notifications: whoever sends the bot `/start` gets a message when
-//! a document is created or edited.
+//! a document is created or edited, or when a task is created, moved, assigned
+//! or comes due.
 //!
 //! Two halves, both best-effort and both off unless `TELEGRAM_BOT_TOKEN` is
 //! set:
@@ -14,12 +15,16 @@
 //!   that comes back 403 means the user blocked the bot — that chat is dropped
 //!   from the table, since it is the same request made without typing /stop.
 //!
+//! * **Task reminders** — a second background task, started with the poller,
+//!   that announces open tasks due tomorrow or already overdue, once per due
+//!   date (`tasks.due_reminded_at`).
+//!
 //! Messages are HTML-formatted; titles and usernames pass through
 //! `escape_html` because they are user input and `<b>` is markup here.
 
 use std::sync::Arc;
 
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -45,6 +50,31 @@ pub struct DocNotification<'a> {
     pub actor: &'a str,
     pub block_count: usize,
     pub changes: &'a [String],
+}
+
+/// What happened to a task, as far as subscribers are told.
+#[derive(Clone, Copy)]
+pub enum TaskChange<'a> {
+    Created,
+    /// Dragged or set to another column.
+    Moved {
+        from: &'a str,
+    },
+    /// Given to someone (or taken back: `assignee` is then `None`).
+    Assigned,
+}
+
+/// Context shown to subscribers for one committed task change.
+pub struct TaskNotification<'a> {
+    pub change: TaskChange<'a>,
+    pub task_id: Uuid,
+    pub title: &'a str,
+    pub project: &'a str,
+    pub status: &'a str,
+    pub priority: &'a str,
+    pub assignee: Option<&'a str>,
+    pub due_date: Option<NaiveDate>,
+    pub actor: &'a str,
 }
 
 #[derive(Clone)]
@@ -115,6 +145,8 @@ impl Telegram {
     pub fn spawn_poller(&self) {
         let this = self.clone();
         tokio::spawn(async move { this.poll_loop().await });
+        let this = self.clone();
+        tokio::spawn(async move { this.task_reminder_loop().await });
     }
 
     async fn poll_loop(self) {
@@ -204,8 +236,8 @@ impl Telegram {
                     Ok(_) => {
                         self.send(
                             chat_id,
-                            "✅ Obuna bo'ldingiz. Yangi yoki tahrirlangan hujjatlar haqida \
-                             xabar olasiz.\n\nTo'xtatish: /stop",
+                            "✅ Obuna bo'ldingiz. Yangi yoki tahrirlangan hujjatlar va \
+                             vazifalar haqida xabar olasiz.\n\nTo'xtatish: /stop",
                         )
                         .await;
                     }
@@ -227,7 +259,8 @@ impl Telegram {
             _ => {
                 self.send(
                     chat_id,
-                    "Bu bot bilimlar bazasidagi hujjat o'zgarishlari haqida xabar beradi.\n\
+                    "Bu bot bilimlar bazasidagi hujjatlar va vazifalar o'zgarishlari haqida \
+                     xabar beradi.\n\
                      Obuna: /start · To'xtatish: /stop",
                 )
                 .await;
@@ -239,8 +272,7 @@ impl Telegram {
     /// the document's transaction commits — never before, or subscribers would
     /// hear about saves that then rolled back.
     pub fn notify_document(&self, notice: DocNotification<'_>) {
-        let tashkent = FixedOffset::east_opt(5 * 60 * 60).expect("UTC+5 is a valid offset");
-        let happened_at = Utc::now().with_timezone(&tashkent);
+        let happened_at = tashkent_now();
         let text = document_message(
             notice.event,
             notice.doc_id,
@@ -258,7 +290,77 @@ impl Telegram {
         tokio::spawn(async move { this.broadcast(text).await });
     }
 
-    async fn broadcast(self, text: String) {
+    /// Queue a broadcast about a task; returns immediately. Same rule as
+    /// [`Telegram::notify_document`]: only after the change has committed.
+    pub fn notify_task(&self, notice: TaskNotification<'_>) {
+        let text = task_message(&notice, self.inner.base_url.as_deref(), &tashkent_now());
+        let this = self.clone();
+        tokio::spawn(async move { this.broadcast(text).await });
+    }
+
+    /// Every half hour, announce open tasks that are due tomorrow or overdue
+    /// and have not been announced for their current due date yet.
+    async fn task_reminder_loop(self) {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(30 * 60));
+        loop {
+            tick.tick().await;
+            if let Err(e) = self.send_due_reminders().await {
+                tracing::warn!("sending task due-date reminders failed: {e}");
+            }
+        }
+    }
+
+    async fn send_due_reminders(&self) -> Result<(), sqlx::Error> {
+        #[derive(sqlx::FromRow)]
+        struct Due {
+            id: Uuid,
+            title: String,
+            project: String,
+            status: String,
+            priority: String,
+            assignee: Option<String>,
+            due_date: NaiveDate,
+        }
+
+        let today = tashkent_now().date_naive();
+        // Claiming and reading in one statement: the UPDATE marks each row as
+        // reminded and hands it back, so two instances never announce one
+        // task twice.
+        let due: Vec<Due> = sqlx::query_as(
+            "UPDATE tasks t SET due_reminded_at = now()
+             FROM task_projects p
+             WHERE p.id = t.project_id
+               AND NOT p.archived
+               AND t.status <> 'done'
+               AND t.due_date IS NOT NULL
+               AND t.due_date <= $1::date + 1
+               AND t.due_reminded_at IS NULL
+             RETURNING t.id, t.title, p.name AS project, t.status, t.priority,
+                       (SELECT username FROM users WHERE id = t.assignee_id) AS assignee,
+                       t.due_date",
+        )
+        .bind(today)
+        .fetch_all(&self.inner.pool)
+        .await?;
+
+        for task in due {
+            let text = reminder_message(
+                task.id,
+                &task.title,
+                &task.project,
+                &task.status,
+                &task.priority,
+                task.assignee.as_deref(),
+                task.due_date,
+                today,
+                self.inner.base_url.as_deref(),
+            );
+            self.broadcast(text).await;
+        }
+        Ok(())
+    }
+
+    async fn broadcast(&self, text: String) {
         let chat_ids: Vec<i64> =
             match sqlx::query_scalar("SELECT chat_id FROM telegram_subscribers")
                 .fetch_all(&self.inner.pool)
@@ -367,6 +469,121 @@ fn document_message(
     text
 }
 
+/// The portal's users are in Tashkent (UTC+5, no daylight saving).
+fn tashkent_now() -> DateTime<FixedOffset> {
+    let tashkent = FixedOffset::east_opt(5 * 60 * 60).expect("UTC+5 is a valid offset");
+    Utc::now().with_timezone(&tashkent)
+}
+
+fn task_status_label(status: &str) -> &'static str {
+    match status {
+        "todo" => "📋 Bajarilishi kerak",
+        "in_progress" => "🔧 Jarayonda",
+        "review" => "🔍 Tekshiruvda",
+        "done" => "✅ Bajarildi",
+        _ => "❔ Noma'lum",
+    }
+}
+
+fn task_priority_label(priority: &str) -> &'static str {
+    match priority {
+        "low" => "Past",
+        "high" => "🟠 Yuqori",
+        "urgent" => "🔴 Shoshilinch",
+        _ => "Oddiy",
+    }
+}
+
+fn task_link(base_url: Option<&str>, task_id: Uuid, title: &str) -> String {
+    match base_url {
+        Some(base) => format!(
+            "<a href=\"{}/tasks/t/{task_id}\">{}</a>",
+            escape_html_attribute(base.trim_end_matches('/')),
+            escape_html(title)
+        ),
+        None => format!("<b>{}</b>", escape_html(title)),
+    }
+}
+
+fn task_message(
+    notice: &TaskNotification<'_>,
+    base_url: Option<&str>,
+    happened_at: &DateTime<FixedOffset>,
+) -> String {
+    let heading = match notice.change {
+        TaskChange::Created => "🆕 <b>Yangi vazifa</b>".to_string(),
+        TaskChange::Moved { from } => format!(
+            "🔀 <b>Vazifa holati o'zgardi</b>\n{} → {}",
+            task_status_label(from),
+            task_status_label(notice.status)
+        ),
+        TaskChange::Assigned => "👤 <b>Vazifa biriktirildi</b>".to_string(),
+    };
+    let mut text = format!(
+        "{heading}\n\n\
+         📄 <b>Vazifa:</b> {}\n\
+         📁 <b>Loyiha:</b> {}\n\
+         📌 <b>Holati:</b> {}\n\
+         ⚡ <b>Muhimligi:</b> {}\n\
+         🙋 <b>Ijrochi:</b> {}",
+        task_link(base_url, notice.task_id, notice.title),
+        escape_html(notice.project),
+        task_status_label(notice.status),
+        task_priority_label(notice.priority),
+        notice
+            .assignee
+            .map(|a| format!("<code>{}</code>", escape_html(a)))
+            .unwrap_or_else(|| "biriktirilmagan".into()),
+    );
+    if let Some(due) = notice.due_date {
+        text.push_str(&format!("\n📅 <b>Muddat:</b> {}", due.format("%d.%m.%Y")));
+    }
+    text.push_str(&format!(
+        "\n👤 <b>Amalni bajardi:</b> <code>{}</code>\n🕒 <b>Vaqt:</b> {} (Toshkent)",
+        escape_html(notice.actor),
+        happened_at.format("%d.%m.%Y, %H:%M")
+    ));
+    text
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reminder_message(
+    task_id: Uuid,
+    title: &str,
+    project: &str,
+    status: &str,
+    priority: &str,
+    assignee: Option<&str>,
+    due_date: NaiveDate,
+    today: NaiveDate,
+    base_url: Option<&str>,
+) -> String {
+    let heading = if due_date < today {
+        "⏰ <b>Vazifa muddati o'tib ketdi</b>"
+    } else if due_date == today {
+        "⏰ <b>Vazifa muddati bugun</b>"
+    } else {
+        "⏰ <b>Vazifa muddati ertaga</b>"
+    };
+    format!(
+        "{heading}\n\n\
+         📄 <b>Vazifa:</b> {}\n\
+         📁 <b>Loyiha:</b> {}\n\
+         📌 <b>Holati:</b> {}\n\
+         ⚡ <b>Muhimligi:</b> {}\n\
+         🙋 <b>Ijrochi:</b> {}\n\
+         📅 <b>Muddat:</b> {}",
+        task_link(base_url, task_id, title),
+        escape_html(project),
+        task_status_label(status),
+        task_priority_label(priority),
+        assignee
+            .map(|a| format!("<code>{}</code>", escape_html(a)))
+            .unwrap_or_else(|| "biriktirilmagan".into()),
+        due_date.format("%d.%m.%Y"),
+    )
+}
+
 /// The three characters HTML parse_mode treats as markup.
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -384,7 +601,10 @@ mod tests {
     use chrono::{FixedOffset, TimeZone};
     use uuid::Uuid;
 
-    use super::{DocEvent, document_message, escape_html};
+    use super::{
+        DocEvent, TaskChange, TaskNotification, document_message, escape_html, reminder_message,
+        task_message,
+    };
 
     #[test]
     fn escape_html_covers_markup_characters() {
@@ -420,5 +640,47 @@ mod tests {
         assert!(text.contains("• Q&amp;A: 2 ta → 3 ta"));
         assert!(text.contains("01.12.2026, 14:35 (Toshkent)"));
         assert!(text.contains("https://portal.example.uz/templates/docs/aaaaaaaa"));
+    }
+
+    #[test]
+    fn task_message_escapes_and_names_the_move() {
+        let at = FixedOffset::east_opt(5 * 60 * 60)
+            .unwrap()
+            .with_ymd_and_hms(2026, 12, 4, 9, 5, 0)
+            .unwrap();
+        let id = Uuid::parse_str("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb").unwrap();
+        let text = task_message(
+            &TaskNotification {
+                change: TaskChange::Moved { from: "todo" },
+                task_id: id,
+                title: "Backup <nightly>",
+                project: "Infra & DC",
+                status: "in_progress",
+                priority: "urgent",
+                assignee: Some("vali"),
+                due_date: chrono::NaiveDate::from_ymd_opt(2026, 12, 10),
+                actor: "ali",
+            },
+            Some("https://portal.example.uz"),
+            &at,
+        );
+        assert!(text.contains("📋 Bajarilishi kerak → 🔧 Jarayonda"));
+        assert!(text.contains("Backup &lt;nightly&gt;</a>"));
+        assert!(text.contains("https://portal.example.uz/tasks/t/bbbbbbbb"));
+        assert!(text.contains("Infra &amp; DC"));
+        assert!(text.contains("🔴 Shoshilinch"));
+        assert!(text.contains("<code>vali</code>"));
+        assert!(text.contains("10.12.2026"));
+    }
+
+    #[test]
+    fn reminder_says_overdue_today_or_tomorrow() {
+        let id = Uuid::nil();
+        let day = |d| chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let msg = |due| reminder_message(id, "t", "p", "todo", "normal", None, due, day(4), None);
+        assert!(msg(day(3)).contains("o'tib ketdi"));
+        assert!(msg(day(4)).contains("bugun"));
+        assert!(msg(day(5)).contains("ertaga"));
+        assert!(msg(day(5)).contains("biriktirilmagan"));
     }
 }

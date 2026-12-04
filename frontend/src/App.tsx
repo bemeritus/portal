@@ -27,6 +27,9 @@ import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { PortCheckerPage } from "./pages/PortCheckerPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TaskBoardPage } from "./pages/TaskBoardPage";
+import { TaskPage } from "./pages/TaskPage";
+import { TasksPage } from "./pages/TasksPage";
 import { WorkLogEditorPage } from "./pages/WorkLogEditorPage";
 import { WorkLogEntryPage } from "./pages/WorkLogEntryPage";
 import { WorkLogListPage } from "./pages/WorkLogListPage";
@@ -103,6 +106,15 @@ export function App() {
             <Route path="new" element={<WorkLogEditorPage />} />
             <Route path=":id" element={<WorkLogEntryPage />} />
             <Route path=":id/edit" element={<WorkLogEditorPage />} />
+          </Route>
+
+          {/* The task manager — projects, their boards, and single tasks; open
+              to any signed-in user. "t/:taskId" is a static segment, so it
+              wins over ":projectId". */}
+          <Route path="tasks">
+            <Route index element={<TasksPage />} />
+            <Route path="t/:taskId" element={<TaskPage />} />
+            <Route path=":projectId" element={<TaskBoardPage />} />
           </Route>
 
           {/* The category + Q&A world. Categories are managed by any user

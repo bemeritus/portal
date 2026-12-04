@@ -24,6 +24,12 @@ import type {
   PortCheckResult,
   RevisionDetail,
   RevisionSummary,
+  TaskBody,
+  TaskDetail,
+  TaskProject,
+  TaskProjectBody,
+  TaskStatus,
+  TaskSummary,
   ToolGrant,
   ToolInfo,
   UploadResponse,
@@ -197,4 +203,43 @@ export const worklog = {
   create: (body: WorkLogBody) => api.post<{ id: Uuid }>(`${BASE}/worklog`, body),
   update: (id: Uuid, body: WorkLogBody) => api.put<void>(`${BASE}/worklog/${id}`, body),
   remove: (id: Uuid) => api.del<void>(`${BASE}/worklog/${id}`),
+};
+
+export const tasks = {
+  projects: (archived: boolean, signal?: AbortSignal) =>
+    api.get<TaskProject[]>(`${BASE}/tasks/projects${query({ archived: archived ? "true" : undefined })}`, signal),
+  project: (id: Uuid, signal?: AbortSignal) =>
+    api.get<TaskProject>(`${BASE}/tasks/projects/${id}`, signal),
+  createProject: (body: TaskProjectBody) => api.post<{ id: Uuid }>(`${BASE}/tasks/projects`, body),
+  updateProject: (id: Uuid, body: TaskProjectBody) =>
+    api.put<void>(`${BASE}/tasks/projects/${id}`, body),
+  removeProject: (id: Uuid) => api.del<void>(`${BASE}/tasks/projects/${id}`),
+
+  /** Every task of one project, in board order. */
+  board: (projectId: Uuid, signal?: AbortSignal) =>
+    api.get<TaskSummary[]>(`${BASE}/tasks/projects/${projectId}/tasks`, signal),
+  /** The caller's open tasks across every active project. */
+  mine: (signal?: AbortSignal) => api.get<TaskSummary[]>(`${BASE}/tasks/mine`, signal),
+  /** The active accounts a task can be assigned to. */
+  users: (signal?: AbortSignal) => api.get<WorkLogPerformer[]>(`${BASE}/tasks/users`, signal),
+
+  get: (id: Uuid, signal?: AbortSignal) => api.get<TaskDetail>(`${BASE}/tasks/items/${id}`, signal),
+  create: (projectId: Uuid, body: TaskBody) =>
+    api.post<{ id: Uuid }>(`${BASE}/tasks/projects/${projectId}/tasks`, body),
+  update: (id: Uuid, body: TaskBody) => api.put<void>(`${BASE}/tasks/items/${id}`, body),
+  /** Drop a card at `index` in the `status` column. */
+  move: (id: Uuid, status: TaskStatus, index: number) =>
+    api.post<void>(`${BASE}/tasks/items/${id}/move`, { status, index }),
+  remove: (id: Uuid) => api.del<void>(`${BASE}/tasks/items/${id}`),
+
+  addComment: (id: Uuid, body: string) =>
+    api.post<{ id: Uuid }>(`${BASE}/tasks/items/${id}/comments`, { body }),
+  removeComment: (commentId: Uuid) => api.del<void>(`${BASE}/tasks/comments/${commentId}`),
+  addAttachment: (id: Uuid, file: { file_path: string; kind: string; original_name: string }) =>
+    api.post<{ id: Uuid }>(`${BASE}/tasks/items/${id}/attachments`, file),
+  removeAttachment: (attachmentId: Uuid) =>
+    api.del<void>(`${BASE}/tasks/attachments/${attachmentId}`),
+  addLink: (id: Uuid, target: { document_id: Uuid } | { work_log_id: Uuid }) =>
+    api.post<{ id: Uuid }>(`${BASE}/tasks/items/${id}/links`, target),
+  removeLink: (linkId: Uuid) => api.del<void>(`${BASE}/tasks/links/${linkId}`),
 };

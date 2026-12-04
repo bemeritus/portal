@@ -280,6 +280,115 @@ export interface WorkLogBody {
   media: WorkLogMediaInput[];
 }
 
+// --- Task manager (mirrors the task types in models.rs) ---------------------
+
+/** The board's columns, in display order. */
+export const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/** Lowest first. */
+export const TASK_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
+/** A calendar day, `YYYY-MM-DD`. */
+export type DateOnly = string;
+
+export interface TaskProject {
+  id: Uuid;
+  name: string;
+  description: string;
+  archived: boolean;
+  created_by: Uuid | null;
+  created_by_username: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  todo_count: number;
+  in_progress_count: number;
+  review_count: number;
+  done_count: number;
+  overdue_count: number;
+}
+
+export interface TaskSummary {
+  id: Uuid;
+  project_id: Uuid;
+  project_name: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  position: number;
+  assignee_id: Uuid | null;
+  assignee_username: string | null;
+  due_date: DateOnly | null;
+  comment_count: number;
+  attachment_count: number;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface TaskComment {
+  id: Uuid;
+  body: string;
+  /** Rendered and sanitized by the server. */
+  body_html: string;
+  author_id: Uuid | null;
+  author_username: string | null;
+  created_at: Timestamp;
+}
+
+export interface TaskAttachment {
+  id: Uuid;
+  kind: MediaKind;
+  url: string;
+  original_name: string;
+  uploaded_by_username: string | null;
+  created_at: Timestamp;
+}
+
+export interface TaskLink {
+  id: Uuid;
+  kind: "document" | "worklog";
+  target_id: Uuid;
+  label: string;
+}
+
+export interface TaskEvent {
+  id: Uuid;
+  actor_name: string;
+  /** `created` | `updated` | `moved` | `commented` | `comment_deleted` | `attached` | `detached` | `linked` | `unlinked` */
+  kind: string;
+  /** One English line written by the server, e.g. "status: todo → done". */
+  summary: string;
+  created_at: Timestamp;
+}
+
+export interface TaskDetail extends TaskSummary {
+  description: string;
+  description_html: string;
+  author_id: Uuid | null;
+  author_username: string | null;
+  completed_at: Timestamp | null;
+  comments: TaskComment[];
+  attachments: TaskAttachment[];
+  links: TaskLink[];
+  events: TaskEvent[];
+}
+
+export interface TaskProjectBody {
+  name: string;
+  description: string;
+  archived: boolean;
+}
+
+export interface TaskBody {
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assignee_id: Uuid | null;
+  due_date: DateOnly | null;
+}
+
 // --- Request bodies ---------------------------------------------------------
 
 export interface DocumentBody {

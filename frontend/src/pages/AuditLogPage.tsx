@@ -59,6 +59,8 @@ const KINDS = [
   { value: "document", key: "log.kindDocuments" },
   { value: "upload", key: "log.kindUploads" },
   { value: "dc", key: "log.kindDc" },
+  { value: "task", key: "log.kindTasks" },
+  { value: "task_project", key: "log.kindTaskProjects" },
 ] as const;
 
 export function AuditLogPage() {

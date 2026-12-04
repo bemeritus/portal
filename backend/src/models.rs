@@ -378,3 +378,163 @@ pub fn normalize_media_kind(kind: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+// --- Task manager ------------------------------------------------------------
+
+/// The board's columns, in display order. The migration's CHECK holds the
+/// same set; this is the one place the code decides which strings are valid.
+pub const TASK_STATUSES: [&str; 4] = ["todo", "in_progress", "review", "done"];
+
+/// Task priorities, lowest first.
+pub const TASK_PRIORITIES: [&str; 4] = ["low", "normal", "high", "urgent"];
+
+pub fn normalize_task_status(status: &str) -> Option<&'static str> {
+    TASK_STATUSES.into_iter().find(|s| *s == status)
+}
+
+pub fn normalize_task_priority(priority: &str) -> Option<&'static str> {
+    TASK_PRIORITIES.into_iter().find(|p| *p == priority)
+}
+
+/// One project with how many of its tasks sit in each column.
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct TaskProject {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub archived: bool,
+    pub created_by: Option<Uuid>,
+    pub created_by_username: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub todo_count: i64,
+    pub in_progress_count: i64,
+    pub review_count: i64,
+    pub done_count: i64,
+    /// Open tasks whose due date has passed.
+    pub overdue_count: i64,
+}
+
+/// One card on the board, or one row of "my tasks".
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct TaskSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub project_name: String,
+    pub title: String,
+    pub status: String,
+    pub priority: String,
+    pub position: i32,
+    pub assignee_id: Option<Uuid>,
+    pub assignee_username: Option<String>,
+    pub due_date: Option<chrono::NaiveDate>,
+    pub comment_count: i64,
+    pub attachment_count: i64,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct TaskComment {
+    pub id: Uuid,
+    pub body: String,
+    /// `body` rendered and sanitized on the server.
+    pub body_html: String,
+    pub author_id: Option<Uuid>,
+    pub author_username: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct TaskAttachment {
+    pub id: Uuid,
+    /// `"image"` or `"video"`.
+    pub kind: String,
+    pub url: String,
+    pub original_name: String,
+    pub uploaded_by_username: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A link from a task to a document or a work-log entry.
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct TaskLink {
+    pub id: Uuid,
+    /// `"document"` or `"worklog"`.
+    pub kind: String,
+    pub target_id: Uuid,
+    /// The document's title, or the entry's title (its location if untitled).
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct TaskEvent {
+    pub id: Uuid,
+    pub actor_name: String,
+    pub kind: String,
+    pub summary: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A task in full, for its own page.
+#[derive(Clone, Debug, Serialize)]
+pub struct TaskDetail {
+    #[serde(flatten)]
+    pub summary: TaskSummary,
+    pub description: String,
+    pub description_html: String,
+    pub author_id: Option<Uuid>,
+    pub author_username: Option<String>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub comments: Vec<TaskComment>,
+    pub attachments: Vec<TaskAttachment>,
+    pub links: Vec<TaskLink>,
+    pub events: Vec<TaskEvent>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TaskProjectBody {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// Create and update share one body: the client always sends every field.
+#[derive(Debug, Deserialize)]
+pub struct TaskBody {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub status: String,
+    pub priority: String,
+    pub assignee_id: Option<Uuid>,
+    pub due_date: Option<chrono::NaiveDate>,
+}
+
+/// A drag on the board: the column the card lands in and its index there.
+#[derive(Debug, Deserialize)]
+pub struct TaskMoveBody {
+    pub status: String,
+    pub index: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TaskCommentBody {
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TaskAttachmentBody {
+    pub file_path: String,
+    pub kind: String,
+    pub original_name: String,
+}
+
+/// Exactly one of the two must be set.
+#[derive(Debug, Deserialize)]
+pub struct TaskLinkBody {
+    pub document_id: Option<Uuid>,
+    pub work_log_id: Option<Uuid>,
+}

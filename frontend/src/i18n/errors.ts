@@ -62,6 +62,47 @@ export const EXACT: Record<string, { ru: string; uz: string }> = {
     uz: "Hujjatni bu kategoriyaga ko'chira olmaysiz",
   },
 
+  // tasks.rs
+  "Project name is required": { ru: "Укажите название проекта", uz: "Loyiha nomini kiriting" },
+  "A project with that name already exists": {
+    ru: "Проект с таким названием уже существует",
+    uz: "Bunday nomli loyiha allaqachon mavjud",
+  },
+  "Project not found": { ru: "Проект не найден", uz: "Loyiha topilmadi" },
+  "Only the creator or an administrator can delete this project": {
+    ru: "Удалить проект может только его создатель или администратор",
+    uz: "Loyihani faqat uni yaratgan foydalanuvchi yoki administrator o'chira oladi",
+  },
+  "Task not found": { ru: "Задача не найдена", uz: "Vazifa topilmadi" },
+  "Task title is required": { ru: "Укажите название задачи", uz: "Vazifa sarlavhasini kiriting" },
+  "Unknown task status": { ru: "Неизвестный статус задачи", uz: "Noma'lum vazifa holati" },
+  "Unknown task priority": { ru: "Неизвестный приоритет задачи", uz: "Noma'lum vazifa muhimligi" },
+  "The chosen user no longer exists. Reload the page and try again.": {
+    ru: "Выбранного пользователя больше нет. Обновите страницу и попробуйте снова.",
+    uz: "Tanlangan foydalanuvchi endi mavjud emas. Sahifani yangilab, qayta urinib ko'ring.",
+  },
+  "Only the author or an administrator can delete this task": {
+    ru: "Удалить задачу может только её автор или администратор",
+    uz: "Vazifani faqat uning muallifi yoki administrator o'chira oladi",
+  },
+  "Comment cannot be empty": { ru: "Комментарий не может быть пустым", uz: "Izoh bo'sh bo'lishi mumkin emas" },
+  "Comment not found": { ru: "Комментарий не найден", uz: "Izoh topilmadi" },
+  "Only the author or an administrator can delete this comment": {
+    ru: "Удалить комментарий может только его автор или администратор",
+    uz: "Izohni faqat uning muallifi yoki administrator o'chira oladi",
+  },
+  "Attachment not found": { ru: "Вложение не найдено", uz: "Biriktirilgan fayl topilmadi" },
+  "Link either a document or a work-log entry": {
+    ru: "Свяжите либо документ, либо запись журнала",
+    uz: "Yoki hujjatni, yoki jurnal yozuvini bog'lang",
+  },
+  "The linked item no longer exists": {
+    ru: "Связываемого объекта больше нет",
+    uz: "Bog'lanayotgan obyekt endi mavjud emas",
+  },
+  "That link already exists": { ru: "Такая связь уже есть", uz: "Bunday bog'lanish allaqachon bor" },
+  "Link not found": { ru: "Связь не найдена", uz: "Bog'lanish topilmadi" },
+
   // worklog.rs
   "Work-log entry not found": {
     ru: "Запись журнала не найдена",

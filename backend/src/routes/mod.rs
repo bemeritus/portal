@@ -19,6 +19,7 @@ pub mod categories;
 pub mod dc;
 pub mod dc_airflow;
 pub mod documents;
+pub mod tasks;
 pub mod templates;
 pub mod tools;
 pub mod uploads;
@@ -68,6 +69,7 @@ pub fn api(state: &AppState) -> Router<AppState> {
         .nest("/tools", tools::routes())
         .nest("/dc", dc::routes())
         .nest("/worklog", worklog::routes())
+        .nest("/tasks", tasks::routes())
         .nest(
             "/upload",
             uploads::routes().layer(DefaultBodyLimit::max(upload_limit)),

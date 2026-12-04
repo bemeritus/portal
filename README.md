@@ -76,6 +76,15 @@ In production there is one origin and one process — `STATIC_DIR` points Axum a
 - **Change history** (`/admin/logs`, admin only): every user, permission,
   category, document and upload change is recorded with who, when, what action
   and what changed — append-only, and entries outlive what they describe.
+- **Task manager** at `/tasks`: projects, each a kanban board (`todo` →
+  `in_progress` → `review` → `done`) with drag and drop; tasks carry a
+  Markdown description, priority, assignee and due date, plus comments,
+  photo/video attachments and links to documents and work-log entries. Every
+  change lands in the task's own history and in the change log. Open to every
+  signed-in user; deleting a task or comment is for its author or an admin, a
+  project for its creator or an admin. With Telegram configured, subscribers
+  hear about new tasks, column moves and assignments, and get one reminder per
+  due date when a task is due tomorrow or overdue.
 - **Server room (DC)** at `/dc`: the room in 3D from exact measurements, racks
   with devices by unit, shelf cells, capacity finder, history with restore,
   DXF/CSV exports and CSV import, and a catalog of equipment drawn from its
@@ -257,6 +266,9 @@ Everything is JSON, under `/api`, and every failure has the same shape:
 | `POST /api/upload` (multipart `file`) | images |
 | `PUT /api/auth/me/language` · `GET /api/auth/me/tools` | the caller's UI language; their internal-tool grants |
 | `GET /api/users/tool-registry` · `GET`/`PUT /api/users/{id}/tools` | internal-tool grants (admin) |
+| `GET`/`POST /api/tasks/projects` · `GET`/`PUT`/`DELETE /api/tasks/projects/{id}` · `GET`/`POST /api/tasks/projects/{id}/tasks` | task projects and their boards |
+| `GET`/`PUT`/`DELETE /api/tasks/items/{id}` · `POST …/move` · `POST …/comments` · `POST …/attachments` · `POST …/links` | one task |
+| `DELETE /api/tasks/comments/{id}` · `DELETE /api/tasks/attachments/{id}` · `DELETE /api/tasks/links/{id}` · `GET /api/tasks/mine` · `GET /api/tasks/users` | task children; the caller's open tasks; assignable users |
 | `/api/dc/*` | server room — see [`docs/dc.md`](./docs/dc.md#api) |
 | `GET /api/health` | liveness; does not touch the database |
 
@@ -283,7 +295,7 @@ backend/
     tool_access.rs         internal tools: tool registry and guard
     dc/                    server room: typed model, geometry, capacity, CSV, DXF, change sets, seed
     error.rs               ApiError → status + {"error": …}
-    routes/                auth, categories, documents, users, uploads, audit, dc
+    routes/                auth, categories, documents, users, uploads, audit, dc, worklog, tasks
 frontend/
   src/
     main.tsx               React root, QueryClient
@@ -292,7 +304,7 @@ frontend/
     auth/AuthContext.tsx   who is signed in
     permissions.ts         the client's copy of the permission rule
     components/            Layout, RequireAuth, ConfirmButton, ThemeSelect, …
-    pages/                 Login, Home, Document, History, Editor, Categories, AdminUsers, AuditLog
+    pages/                 Login, Home, Document, History, Editor, Categories, AdminUsers, AuditLog, WorkLog*, Tasks/TaskBoard/Task
     dc/                    server room: model/ (pure, tested), engine/ (three.js), ui/ (pages, panels)
     styles/main.css        the whole stylesheet, four themes
 ```

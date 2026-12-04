@@ -9,7 +9,7 @@
  * `position` from it.
  */
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowDown, ArrowLeft, ArrowUp, FileUp, Loader2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -87,18 +87,33 @@ export function EditorPage() {
     enabled: isEdit,
   });
 
-  // Fill the form once the draft lands. Keyed on the draft object so a refetch
-  // of the same data does not stamp over edits in progress.
+  // Fill the form once the draft lands. Keyed on the draft object alone so a
+  // refetch of the same data — or of the category list — does not stamp over
+  // edits in progress. Until the categories arrive the draft's own category
+  // sits in the main picker, which saves back unchanged.
   const draft = draftQuery.data;
   useEffect(() => {
-    if (!draft || !categoriesQuery.data) return;
-    const category = categoriesQuery.data.find((item) => item.id === draft.category_id);
+    if (!draft) return;
     setTitle(draft.title);
-    setMainCategoryId(category?.parent_id ?? draft.category_id);
-    setSubcategoryId(category?.parent_id ? draft.category_id : "");
+    setMainCategoryId(draft.category_id);
+    setSubcategoryId("");
     setStatus(draft.status);
     setBlocks(draft.blocks.length > 0 ? draft.blocks.map((b) => newBlock(b)) : [newBlock()]);
-  }, [draft, categoriesQuery.data]);
+  }, [draft]);
+
+  // Split a subcategory into its two pickers once per draft, as soon as the
+  // hierarchy is known. Later category refetches leave the user's choice alone.
+  const categories = categoriesQuery.data;
+  const splitFor = useRef<typeof draft>(undefined);
+  useEffect(() => {
+    if (!draft || !categories || splitFor.current === draft) return;
+    splitFor.current = draft;
+    const parentId = categories.find((item) => item.id === draft.category_id)?.parent_id;
+    if (parentId) {
+      setMainCategoryId(parentId);
+      setSubcategoryId(draft.category_id);
+    }
+  }, [draft, categories]);
 
   const save = useMutation({
     mutationFn: async (body: DocumentBody) => {
